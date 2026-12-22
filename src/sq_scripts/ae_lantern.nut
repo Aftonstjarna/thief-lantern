@@ -28,8 +28,6 @@ const AEL_ARM_MODEL = "armbh";
 const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
 const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
-const AEL_ARM_BLOCK_MOTION = "GBMID";
-const AEL_ARM_BLOCK_REFRESH_MS = 180;
 
 // Handheld model presets: [standaloneModel, heldAttachedModel, uniformScale, standaloneFlameZ, attachedFlameZ]
 g_AEL_Models <- [
@@ -90,7 +88,6 @@ g_AELantern <- {
 	attachLink = 0,
 	armAttached = false,
 	armAttachedAt = -1,
-	armBlockAt = -1,
 	armDiagLogged = false,
 	lightObj = 0,
 	raised = false,
@@ -260,56 +257,7 @@ function AEL_DetachViewFromArm() {
 	g_AELantern.armDiagLogged = false;
 }
 
-function AEL_ClearArmPuppet(arm) {
-	g_AELantern.armBlockAt = -1;
-	if (arm > 0 && Object.Exists(arm)) {
-		try {
-			if (Property.Possessed(arm, "Puppet"))
-				Property.Remove(arm, "Puppet");
-		} catch (e) {}
-	}
-}
-
-function AEL_GetArmMotion(arm) {
-	if (arm <= 0 || !Object.Exists(arm))
-		return "";
-	try {
-		local m = string_ref();
-		if (Puppet.GetMotion(arm, m))
-			return m.tostring();
-	} catch (e) {}
-	return "";
-}
-
-function AEL_MaintainBlockPose(arm, now) {
-	if (arm <= 0 || !Object.Exists(arm) || g_AELantern.armAttachedAt < 0)
-		return;
-	if (now >= g_AELantern.armAttachedAt && now < g_AELantern.armAttachedAt + 120)
-		return;
-	try {
-		if (!Property.Possessed(arm, "Puppet"))
-			Property.Add(arm, "Puppet");
-	} catch (e) {
-		g_AELantern.lastError = "pup:" + e;
-		return;
-	}
-	local curMot = AEL_GetArmMotion(arm);
-	local needPlay = (g_AELantern.armBlockAt < 0)
-		|| (curMot.tolower() != AEL_ARM_BLOCK_MOTION.tolower())
-		|| (now < g_AELantern.armBlockAt)
-		|| (now - g_AELantern.armBlockAt >= AEL_ARM_BLOCK_REFRESH_MS);
-	if (needPlay) {
-		try {
-			Puppet.PlayMotion(arm, AEL_ARM_BLOCK_MOTION);
-			g_AELantern.armBlockAt = now;
-		} catch (e) {
-			g_AELantern.lastError = "mot:" + e;
-		}
-	}
-}
-
 function AEL_ReleasePlyrArm(player, handoffWeapon = 0) {
-	AEL_ClearArmPuppet(g_AELantern.plyrArm);
 	AEL_DetachViewFromArm();
 	local isEquipped = false;
 	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried) && player > 0 && Object.Exists(player)) {
@@ -492,7 +440,6 @@ function AEL_SetRaised(wanted, now) {
 	if (!wanted) {
 		g_AELantern.lungeAt = -1;
 		if (g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0) {
-			AEL_ClearArmPuppet(g_AELantern.plyrArm);
 			if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried)) {
 				try { Weapon.UnEquip(g_AELantern.carried); } catch (e) {}
 			}
@@ -700,8 +647,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		local arm = AEL_EnsurePlyrArm(player);
 		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, camAng.z, now)) {
 			usingArm = true;
-			AEL_MaintainBlockPose(arm, now);
-			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 800) {
+			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 2200) {
 				g_AELantern.armDiagLogged = true;
 				try {
 					print("[AELantern] Pose eye=" + eye
@@ -710,9 +656,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 						+ " viewPos=" + Object.Position(g_AELantern.viewObj)
 						+ " mdl=" + g_AELantern.viewModelName
 						+ " refs=" + Property.Get(g_AELantern.viewObj, "HasRefs", "")
-						+ " camAng=" + camAng
-						+ " mot=" + AEL_GetArmMotion(arm)
-						+ " pup=" + (Property.Possessed(arm, "Puppet") ? "1" : "0") + "\n");
+						+ " camAng=" + camAng + "\n");
 				} catch (e) {}
 			}
 		} else if (g_AELantern.plyrArmOwned) {
@@ -1422,7 +1366,6 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.attachLink = 0;
 				g_AELantern.armAttached = false;
 				g_AELantern.armAttachedAt = -1;
-				g_AELantern.armBlockAt = -1;
 				g_AELantern.armDiagLogged = false;
 				g_AELantern.lightObj = 0;
 				g_AELantern.raised = false;

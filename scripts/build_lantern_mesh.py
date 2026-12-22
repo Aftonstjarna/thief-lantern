@@ -656,16 +656,15 @@ def write_materials() -> None:
 
 
 def build_arm_cal() -> bytes:
-    """Build a 586-byte CAL v1 PlayerArm skeleton matching vanilla proportions, raised for the lantern."""
-    # Preserve vanilla armbh shoulder X/Y and seg0/seg1 proportions so the native
-    # Blackjack Block pose reads naturally in first-person perspective, raise shoulder.z
-    # by +0.50 ft (1.471 -> 1.971) to clear the HUD bar, and aim seg2 directly into the
-    # closed-fist grip center of bjachand.bin (joint[3] -> fist center).
-    shoulder = (0.276, -0.583, 1.971)
+    """Build a 586-byte CAL v1 PlayerArm skeleton pre-aligned from ph212203 idle to raised GBMID block."""
+    # Pre-rotate seg_dirs by ph212203 -> GBMID under Dark Engine mp_compute_joints
+    # so native PlayerArm idle renders in the exact Blackjack Block pose, raised
+    # +0.60 ft in Z (1.4711 -> 2.0711) so the lantern glass clears the bottom edge.
+    shoulder = (0.2763, -0.5833, 2.0711)
     seg_dirs = [
-        _norm((-0.261, -0.946, -0.193)),
-        _norm((0.351, -0.933, -0.076)),
-        _norm((0.206, -0.950, -0.236)),
+        _norm((0.714574, -0.699253, 0.020709)),
+        _norm((0.824145, -0.359463, 0.437689)),
+        _norm((0.637166, -0.762043, 0.115367)),
     ]
     seg_lens = [0.9575, 0.9585, 0.2100]
 

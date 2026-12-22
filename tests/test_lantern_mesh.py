@@ -11,7 +11,22 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
-from patch_closed_fist import patch_bjachand_bytes
+from patch_closed_fist import (
+    DIRS_ORIG,
+    G_BLK,
+    G_IDLE,
+    RAISE_Z,
+    SEG_LENS,
+    SH_ORIG,
+    _add,
+    _mat_mul_v,
+    _norm,
+    _q_to_mat,
+    _qconj,
+    _scale,
+    _sub,
+    patch_bjachand_bytes,
+)
 OBJ_DIR = REPO_ROOT / "src" / "obj"
 MESH_DIR = REPO_ROOT / "src" / "mesh"
 MODEL_PATH = OBJ_DIR / "aelant.bin"
@@ -157,9 +172,9 @@ class TestLanternMesh(unittest.TestCase):
         self.assertEqual((joint, parent, fcnt), (0, -1, 1))
         shoulder = struct.unpack_from("<3f", cal, 12 + 12 + 64)
         self.assertTrue(all(math.isfinite(c) for c in shoulder))
-        self.assertAlmostEqual(shoulder[0], 0.276, places=3)
-        self.assertAlmostEqual(shoulder[1], -0.583, places=3)
-        self.assertTrue(1.8 < shoulder[2] < 2.2)
+        self.assertAlmostEqual(shoulder[0], 0.2763, places=3)
+        self.assertAlmostEqual(shoulder[1], -0.5833, places=3)
+        self.assertTrue(2.0 < shoulder[2] < 2.2)
         nseg = struct.unpack_from("<I", cal, 280 + 8)[0]
         self.assertEqual(nseg, 3)
         seg_dirs = [struct.unpack_from("<3f", cal, 280 + 46 + i * 12) for i in range(nseg)]
@@ -167,6 +182,14 @@ class TestLanternMesh(unittest.TestCase):
         for dv in seg_dirs:
             mag = math.sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2])
             self.assertAlmostEqual(mag, 1.0, places=4)
+        expected_dirs = (
+            (0.714574, -0.699253, 0.020709),
+            (0.824145, -0.359463, 0.437689),
+            (0.637166, -0.762043, 0.115367),
+        )
+        for got, exp in zip(seg_dirs, expected_dirs):
+            for gc, ec in zip(got, exp):
+                self.assertAlmostEqual(gc, ec, places=4)
         for ln in seg_lens:
             self.assertTrue(math.isfinite(ln) and ln > 0.0)
         self.assertAlmostEqual(seg_lens[0], 0.9575, places=4)
@@ -216,6 +239,88 @@ class TestLanternMesh(unittest.TestCase):
         mat1_other = b"ND-plsword.psd".ljust(32, b"\x00") + struct.pack("<6I", 0, 0, 0, 1, 30, 18)
         with self.assertRaises(ValueError):
             patch_bjachand_bytes(b"PREFIX" + hdr + mat0 + mat1_other)
+
+        # Synthetic 2-vertex PMNM mesh verifying exact ph212203 -> GBMID + RAISE_Z repose
+        orig_joints = [
+            (0.0, 0.0, 0.0),
+            (0.276, -0.583, 1.471),
+            (0.027, -1.489, 1.286),
+            (0.363, -2.383, 1.213),
+            (-0.442, -4.967, 3.079),
+        ]
+        orig_verts = [
+            ((0.400, -2.413, 1.427), (0.10, 0.20), _norm((0.23, 0.47, 0.88)), (3, 0, 0, 0), (255, 0, 0, 0)),
+            ((0.233, -2.441, 1.367), (0.30, 0.40), _norm((0.16, -0.85, 0.50)), (3, 2, 0, 0), (143, 112, 0, 0)),
+        ]
+        overts = ojoints + 5 * 12
+        oidx = overts + len(orig_verts) * 40
+        hdr2 = struct.pack(
+            "<4s14I",
+            b"PMNM",
+            0,
+            2,
+            5,
+            len(orig_verts),
+            6,
+            0,
+            0,
+            omats,
+            ojoints,
+            overts,
+            oidx,
+            oidx,
+            oidx,
+            oidx + 12,
+        )
+        jbuf = b"".join(struct.pack("<3f", *j) for j in orig_joints)
+        vbuf = b"".join(
+            struct.pack("<3f2f3f4B4B", *pos, *uv, *nrm, *bi, *bw)
+            for pos, uv, nrm, bi, bw in orig_verts
+        )
+        ibuf = struct.pack("<6H", 0, 1, 0, 0, 1, 0)
+        patched2, zeroed2 = patch_bjachand_bytes(b"PRE" + hdr2 + mat0 + mat1 + jbuf + vbuf + ibuf)
+        self.assertEqual(zeroed2, 18)
+
+        p2 = patched2.find(b"PMNM")
+        new_joints = [struct.unpack_from("<3f", patched2, p2 + ojoints + k * 12) for k in range(5)]
+        r_idle = [_q_to_mat(_qconj(g)) for g in G_IDLE]
+        r_blk = [_q_to_mat(_qconj(g)) for g in G_BLK]
+        dirs_orig = [_norm(d) for d in DIRS_ORIG]
+        jp_blk = [(0.0, 0.0, 0.0), SH_ORIG]
+        jp_idle = [(0.0, 0.0, 0.0), (new_joints[1][0], new_joints[1][1], new_joints[1][2])]
+        for k in range(3):
+            jp_blk.append(_add(jp_blk[-1], _mat_mul_v(r_blk[k + 1], _scale(dirs_orig[k], SEG_LENS[k]))))
+            d_new = _norm(_sub(new_joints[k + 2], new_joints[k + 1]))
+            jp_idle.append(_add(jp_idle[-1], _mat_mul_v(r_idle[k + 1], _scale(d_new, SEG_LENS[k]))))
+
+        for vid, (v_o, _, n_o, bi, bw) in enumerate(orig_verts):
+            vo = p2 + overts + vid * 40
+            v_n = struct.unpack_from("<3f", patched2, vo)
+            n_n = struct.unpack_from("<3f", patched2, vo + 20)
+            tot = sum(bw)
+            tgt_p = [0.0, 0.0, 0.0]
+            tgt_n = [0.0, 0.0, 0.0]
+            got_p = [0.0, 0.0, 0.0]
+            got_n = [0.0, 0.0, 0.0]
+            for b_i, w in zip(bi, bw):
+                if w == 0:
+                    continue
+                wf = w / tot
+                tp = _add(_add(jp_blk[b_i], (0.0, 0.0, RAISE_Z)), _mat_mul_v(r_blk[b_i], _sub(v_o, orig_joints[b_i])))
+                tn = _mat_mul_v(r_blk[b_i], n_o)
+                gp = _add(jp_idle[b_i], _mat_mul_v(r_idle[b_i], _sub(v_n, new_joints[b_i])))
+                gn = _mat_mul_v(r_idle[b_i], n_n)
+                for r in range(3):
+                    tgt_p[r] += wf * tp[r]
+                    tgt_n[r] += wf * tn[r]
+                    got_p[r] += wf * gp[r]
+                    got_n[r] += wf * gn[r]
+            pos_err = math.sqrt(sum((a - b) ** 2 for a, b in zip(got_p, tgt_p)))
+            gn_u = _norm((got_n[0], got_n[1], got_n[2]))
+            tn_u = _norm((tgt_n[0], tgt_n[1], tgt_n[2]))
+            nrm_err = math.sqrt(sum((a - b) ** 2 for a, b in zip(gn_u, tn_u)))
+            self.assertLess(pos_err, 1e-4)
+            self.assertLess(nrm_err, 1e-4)
 
 
 if __name__ == "__main__":

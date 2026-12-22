@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import struct
 import zipfile
 from pathlib import Path
@@ -21,9 +22,203 @@ from pathlib import Path
 ADDON_MOD_NAME = "ae_lantern_fist"
 ADDON_VERSION = "0.1.0-beta.1"
 
+# Global bone quaternions (w, x, y, z) under Dark Engine mp_compute_joints
+# (g1 = q1, g2 = q2*g1, g3 = q3*g2*g1; Dark rotation matrix = R(conj(g))):
+G_IDLE = (
+    (1.0, 0.0, 0.0, 0.0),
+    (0.8583, -0.420855, -0.046663, -0.28987),
+    (0.832818, 0.059374, -0.237804, -0.496325),
+    (0.486036, 0.375964, 0.423186, -0.665833),
+    (0.486036, 0.375964, 0.423186, -0.665833),
+)
+G_BLK = (
+    (1.0, 0.0, 0.0, 0.0),
+    (0.617183, -0.173769, 0.052198, -0.765614),
+    (0.589058, -0.072159, 0.038925, -0.803921),
+    (0.271641, 0.925763, 0.208769, -0.159966),
+    (0.271641, 0.925763, 0.208769, -0.159966),
+)
+SH_ORIG = (0.2763, -0.5833, 1.4711)
+DIRS_ORIG = (
+    (-0.2608, -0.9459, -0.1929),
+    (0.3514, -0.9331, -0.0762),
+    (0.2060, -0.9500, -0.2360),
+)
+SEG_LENS = (0.9575, 0.9585, 0.2100)
+RAISE_Z = 0.60
+
+
+def _add(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _sub(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _scale(a: tuple[float, float, float], s: float) -> tuple[float, float, float]:
+    return (a[0] * s, a[1] * s, a[2] * s)
+
+
+def _norm(v: tuple[float, float, float]) -> tuple[float, float, float]:
+    m = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    if m < 1e-12:
+        return (0.0, 0.0, 1.0)
+    return (v[0] / m, v[1] / m, v[2] / m)
+
+
+def _qconj(q: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    return (q[0], -q[1], -q[2], -q[3])
+
+
+def _qmul(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+) -> tuple[float, float, float, float]:
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (
+        aw * bw - ax * bx - ay * by - az * bz,
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+    )
+
+
+def _qrot(
+    q: tuple[float, float, float, float],
+    v: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    w, x, y, z = q
+    vx, vy, vz = v
+    tx = 2.0 * (y * vz - z * vy)
+    ty = 2.0 * (z * vx - x * vz)
+    tz = 2.0 * (x * vy - y * vx)
+    return (
+        vx + w * tx + (y * tz - z * ty),
+        vy + w * ty + (z * tx - x * tz),
+        vz + w * tz + (x * ty - y * tx),
+    )
+
+
+def _q_to_mat(
+    q: tuple[float, float, float, float],
+) -> tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]:
+    c0 = _qrot(q, (1.0, 0.0, 0.0))
+    c1 = _qrot(q, (0.0, 1.0, 0.0))
+    c2 = _qrot(q, (0.0, 0.0, 1.0))
+    return (
+        (c0[0], c1[0], c2[0]),
+        (c0[1], c1[1], c2[1]),
+        (c0[2], c1[2], c2[2]),
+    )
+
+
+def _mat_mul_v(
+    m: tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]],
+    v: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    return (
+        m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+        m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+        m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+    )
+
+
+def _mat_inv3(
+    m: list[list[float]],
+) -> tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]:
+    a, b, c = m[0]
+    d, e, f = m[1]
+    g, h, i = m[2]
+    det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    if abs(det) < 1e-12:
+        raise ValueError(f"Singular skinning matrix during repose (det={det})")
+    inv_d = 1.0 / det
+    return (
+        ((e * i - f * h) * inv_d, (c * h - b * i) * inv_d, (b * f - c * e) * inv_d),
+        ((f * g - d * i) * inv_d, (a * i - c * g) * inv_d, (c * d - a * f) * inv_d),
+        ((d * h - e * g) * inv_d, (b * g - a * h) * inv_d, (a * e - b * d) * inv_d),
+    )
+
+
+def _repose_pmnm_in_place(
+    buf: bytearray,
+    pidx: int,
+    njoints: int,
+    nverts: int,
+    ojoints: int,
+    overts: int,
+) -> None:
+    """Transform PMNM bind joints and vertices so ph212203 idle renders as raised GBMID block."""
+    if njoints != 5:
+        raise ValueError(f"Expected 5 PlayerArm joints for repose, got {njoints}")
+
+    r_idle = [_q_to_mat(_qconj(g)) for g in G_IDLE]
+    r_blk = [_q_to_mat(_qconj(g)) for g in G_BLK]
+    delta_q = [_qmul(G_IDLE[k], _qconj(G_BLK[k])) for k in range(5)]
+
+    dirs_orig = [_norm(d) for d in DIRS_ORIG]
+    sh_new = (SH_ORIG[0], SH_ORIG[1], SH_ORIG[2] + RAISE_Z)
+    dirs_new = [_norm(_qrot(delta_q[k + 1], dirs_orig[k])) for k in range(3)]
+
+    j_new = [(0.0, 0.0, 0.0), sh_new]
+    for k in range(3):
+        j_new.append(_add(j_new[-1], _scale(dirs_new[k], SEG_LENS[k])))
+
+    jp_blk_orig = [(0.0, 0.0, 0.0), SH_ORIG]
+    jp_idle_new = [(0.0, 0.0, 0.0), sh_new]
+    for k in range(3):
+        jp_blk_orig.append(_add(jp_blk_orig[-1], _mat_mul_v(r_blk[k + 1], _scale(dirs_orig[k], SEG_LENS[k]))))
+        jp_idle_new.append(_add(jp_idle_new[-1], _mat_mul_v(r_idle[k + 1], _scale(dirs_new[k], SEG_LENS[k]))))
+
+    j_pmnm_orig = [struct.unpack_from("<3f", buf, pidx + ojoints + k * 12) for k in range(5)]
+    raise_vec = (0.0, 0.0, RAISE_Z)
+
+    for vid in range(nverts):
+        vo = pidx + overts + vid * 40
+        v_orig = struct.unpack_from("<3f", buf, vo)
+        n_orig = struct.unpack_from("<3f", buf, vo + 20)
+        bi = struct.unpack_from("<4B", buf, vo + 32)
+        bw = struct.unpack_from("<4B", buf, vo + 36)
+        total_w = sum(bw)
+        if total_w <= 0:
+            continue
+        ws = [w / total_w for w in bw]
+
+        mat_a = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+        rhs = [0.0, 0.0, 0.0]
+        nrhs = [0.0, 0.0, 0.0]
+        for b_i, w in zip(bi, ws):
+            if w <= 0.0:
+                continue
+            if b_i >= 5:
+                raise ValueError(f"Vertex {vid} references out-of-range joint {b_i}")
+            ri = r_idle[b_i]
+            rb = r_blk[b_i]
+            for r in range(3):
+                mat_a[r][0] += w * ri[r][0]
+                mat_a[r][1] += w * ri[r][1]
+                mat_a[r][2] += w * ri[r][2]
+            tp = _add(_add(jp_blk_orig[b_i], raise_vec), _mat_mul_v(rb, _sub(v_orig, j_pmnm_orig[b_i])))
+            tn = _mat_mul_v(rb, n_orig)
+            p_const = _sub(jp_idle_new[b_i], _mat_mul_v(ri, j_new[b_i]))
+            for r in range(3):
+                rhs[r] += w * (tp[r] - p_const[r])
+                nrhs[r] += w * tn[r]
+
+        a_inv = _mat_inv3(mat_a)
+        v_new = _mat_mul_v(a_inv, (rhs[0], rhs[1], rhs[2]))
+        n_new = _norm(_mat_mul_v(a_inv, (nrhs[0], nrhs[1], nrhs[2])))
+        struct.pack_into("<3f", buf, vo, *v_new)
+        struct.pack_into("<3f", buf, vo + 20, *n_new)
+
+    for k in range(5):
+        struct.pack_into("<3f", buf, pidx + ojoints + k * 12, *j_new[k])
+
 
 def patch_bjachand_bytes(raw: bytes) -> tuple[bytes, int]:
-    """Return (patched_bytes, zeroed_index_count) with the blackjack material hidden in PMNM."""
+    """Return (patched_bytes, zeroed_index_count) with blackjack hidden and arm reposed to raised GBMID."""
     pidx = raw.find(b"PMNM")
     if pidx < 0 or len(raw) - pidx < 60:
         raise ValueError("Missing or truncated PMNM HD mesh chunk in mesh/bjachand.bin")
@@ -60,6 +255,15 @@ def patch_bjachand_bytes(raw: bytes) -> tuple[bytes, int]:
 
     if not matched:
         raise ValueError("No blackjack material entry found in PMNM material table")
+
+    if (
+        njoints == 5
+        and nverts > 0
+        and pidx + ojoints + 60 <= pidx + overts
+        and pidx + overts + nverts * 40 <= len(buf)
+    ):
+        _repose_pmnm_in_place(buf, pidx, njoints, nverts, ojoints, overts)
+
     return bytes(buf), zeroed
 
 
