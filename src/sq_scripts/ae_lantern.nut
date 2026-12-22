@@ -246,10 +246,8 @@ function AEL_ReleaseVisibility(player, now) {
 function AEL_PrepareGear(item) {
 	try { Object.SetTransience(item, true); } catch (e) {}
 	try {
-		if (!Property.Possessed(item, "WpnExposure") || Property.Get(item, "WpnExposure", "") != 0)
-			Property.Set(item, "WpnExposure", "", 0);
-		if (!Property.Possessed(item, "SwingExpose") || Property.Get(item, "SwingExpose", "") != 0)
-			Property.Set(item, "SwingExpose", "", 0);
+		if (!Property.Possessed(item, "InvType") || Property.Get(item, "InvType", "") != 1)
+			Property.Set(item, "InvType", "", 1);
 	} catch (e) {}
 }
 
@@ -570,9 +568,9 @@ function AEL_Douse(player, now) {
 	AEL_HideViewModel();
 	AEL_HideLight();
 	AEL_ReleaseVisibility(player, now);
-	local curWpn = AEL_ObjId(DarkUI.InvWeapon());
-	if (g_AELantern.carried > 0 && curWpn == g_AELantern.carried)
-		Debug.Command("clear_weapon", "");
+	local curItem = AEL_ObjId(DarkUI.InvItem());
+	if (g_AELantern.carried > 0 && curItem == g_AELantern.carried)
+		Debug.Command("clear_item", "");
 	if (wasLit) {
 		try { Sound.PlayAmbient(player, "douse1", 0); } catch (e) {}
 	}
@@ -954,27 +952,27 @@ function AEL_Tick(player, now) {
 		return;
 	}
 
-	local prevWeapon = AEL_ObjId(DarkUI.InvWeapon());
-	local handsBusy = AEL_IsCarryItem(DarkUI.InvItem());
+	local prevItem = AEL_ObjId(DarkUI.InvItem());
+	local handsBusy = AEL_IsCarryItem(prevItem);
 	g_AELantern.carryingJunk = handsBusy;
 	local remote = Camera.IsRemote();
 	local wet = AEL_CheckUnderwater(player);
 
 	local created = AEL_EnsureInventory(player);
-	local curAfterCreate = AEL_ObjId(DarkUI.InvWeapon());
+	local curAfterCreate = AEL_ObjId(DarkUI.InvItem());
 	local autoSelected = created && g_AELantern.carried > 0 && curAfterCreate == g_AELantern.carried;
 	if (autoSelected && (!toggleReq || remote || wet)) {
-		if (prevWeapon > 0 && prevWeapon != g_AELantern.carried)
-			DarkUI.InvSelect(prevWeapon);
+		if (prevItem > 0 && prevItem != g_AELantern.carried)
+			DarkUI.InvSelect(prevItem);
 		else
-			Debug.Command("clear_weapon", "");
+			Debug.Command("clear_item", "");
 	} else if (toggleReq && !remote && !handsBusy && !autoSelected && !wet && g_AELantern.carried > 0) {
 		Debug.Command("inv_toggle_select", AEL_ITEM_ARCH);
 	}
 
 	if (wet) {
-		local curWpn = AEL_ObjId(DarkUI.InvWeapon());
-		if (g_AELantern.raised || g_AELantern.lastPower > 0 || (g_AELantern.carried > 0 && curWpn == g_AELantern.carried))
+		local curItem = AEL_ObjId(DarkUI.InvItem());
+		if (g_AELantern.raised || g_AELantern.lastPower > 0 || (g_AELantern.carried > 0 && curItem == g_AELantern.carried))
 			AEL_Douse(player, now);
 		return;
 	}
@@ -987,7 +985,7 @@ function AEL_Tick(player, now) {
 		return;
 	}
 
-	local selected = AEL_ObjId(DarkUI.InvWeapon());
+	local selected = AEL_ObjId(DarkUI.InvItem());
 	local wantRaised = (g_AELantern.carried > 0 && selected == g_AELantern.carried);
 	AEL_SetRaised(wantRaised, now);
 	g_AELantern.poseHeight = AEL_CurrentPoseHeight(now);
@@ -1007,7 +1005,7 @@ function AEL_Tick(player, now) {
 }
 
 // ---------------------------------------------------------------------------
-// Inventory item script (weapon button relight trigger)
+// Inventory item script (Use Item button relight trigger)
 // ---------------------------------------------------------------------------
 
 class AELanternItem extends SqRootScript {
@@ -1016,8 +1014,8 @@ class AELanternItem extends SqRootScript {
 		if (g_AELantern.lastIgniteAt >= 0.0 && now >= g_AELantern.lastIgniteAt && now - g_AELantern.lastIgniteAt < 0.25)
 			return;
 		local selfId = AEL_ObjId(self);
-		local wpnId = AEL_ObjId(DarkUI.InvWeapon());
-		if (selfId > 0 && selfId == wpnId && !Camera.IsRemote()) {
+		local itemId = AEL_ObjId(DarkUI.InvItem());
+		if (selfId > 0 && selfId == itemId && !Camera.IsRemote()) {
 			g_AELantern.lastIgniteAt = now;
 			Debug.Command("set", "ae_lantern_ignite 1");
 		}
@@ -1152,11 +1150,11 @@ class AELanternOverlay extends IDarkOverlayHandler {
 			}
 
 			if (g_AELantern.cfgDebug && Quest.Get("HideInterface") == 0) {
-				local curWpn = AEL_ObjId(DarkUI.InvWeapon());
+				local curItem = AEL_ObjId(DarkUI.InvItem());
 				local mdlName = g_AEL_Models[g_AELantern.cfgModelIdx][0];
 				local line = "[Lantern] arch=" + arch
 					+ " item=" + g_AELantern.carried
-					+ " wpn=" + curWpn
+					+ " sel=" + curItem
 					+ " raised=" + (g_AELantern.raised ? "1" : "0")
 					+ " mdl=" + mdlName
 					+ " pwr=" + g_AELantern.lastPower;

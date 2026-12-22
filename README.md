@@ -2,7 +2,7 @@
 
 **Author:** Aftonstjarna
 
-A clean-room, open-source portable lantern mod for *Thief: The Dark Project Remastered*. Adds a handheld streetlamp-head lantern to your weapon slot with dynamic lighting, stealth visibility scaling, underwater auto-dousing, flame relighting, and live in-game settings via [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm).
+A clean-room, open-source portable lantern mod for *Thief: The Dark Project Remastered*. Adds a handheld streetlamp-head lantern to the Items Wheel and item slot (leaving your weapon slot free) with dynamic lighting, stealth visibility scaling, underwater auto-dousing, flame relighting, and live in-game settings via [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm).
 
 > **AI Notice:** AI coding assistance was used to help write, test, and document this mod. The maintainer reviews and playtests all releases.
 
@@ -14,7 +14,7 @@ Works identically on **Steam**, **GOG**, and **Linux / Steam Deck** — no Windo
 - **Native dynamic lighting**: Camera-tracked light emitter with wall-clearance clipping, close-wall hotspot dampening, smooth draw/stow fade, and subtle open-flame flicker.
 - **Stealth visibility scaling**: Holding the lit lantern illuminates your light gem and makes guards spot you easily. Stowing it immediately restores normal stealth sampling.
 - **Underwater auto-dousing**: Going underwater extinguishes and stows the lantern with a sizzle sound.
-- **Flame relighting**: Press the weapon button while holding the lit lantern to relight nearby extinguished torches, braziers, doused fireplaces, and unlit decorative wax candles (within ~1.5 m). Player-lit decorative candles persist across saves and can still be doused with water arrows.
+- **Flame relighting**: Press the Use Item button while holding the lit lantern to relight nearby extinguished torches, braziers, doused fireplaces, and unlit decorative wax candles (within ~1.5 m). Player-lit decorative candles persist across saves and can still be doused with water arrows.
 - **Clean save compatibility**: Runtime item, viewmodel, and light objects are transient so saves stay clean if the mod is disabled.
 - **Live MCM configuration**: Tune keybinds, model, color presets or custom hue/saturation, brightness, range, flicker, stealth visibility, underwater dousing, and flame relighting in-game without restarting.
 
@@ -36,7 +36,7 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 | **Lighting** | Flame Flicker | On | Subtle open-flame brightness flicker. |
 | **Gameplay** | Stealth Visibility Penalty | On | Illuminates the light gem and increases AI detection while lit. |
 | **Gameplay** | Underwater Auto-Douse | On | Extinguishes and stows the lantern underwater. |
-| **Gameplay** | Relight Unlit Flames | On | Weapon button relights nearby torches, hearths, and wax candles. |
+| **Gameplay** | Relight Unlit Flames | On | Use Item button relights nearby torches, hearths, and wax candles. |
 
 ## Installation
 
@@ -47,7 +47,7 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
    - **Steam (Linux / Steam Deck):** Right-click the game in Steam → **Manage** → **Browse local files** (`~/.local/share/Steam/steamapps/common/Thief The Dark Project Remastered/`).
    - **GOG (Linux via Heroic / Lutris):** Open the game's folder from your launcher's settings menu.
 3. Launch the game and enable **Lantern (`ae_lantern.kpf`)** under **Extras** → **Mods**, then apply changes.
-4. *(Recommended)* Install [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm) and bind **Toggle Lantern** under **MCM → Lantern**, or cycle to the lantern in your weapon inventory.
+4. *(Recommended)* Install [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm) and bind **Toggle Lantern** under **MCM → Lantern**, or select the lantern from the Items Wheel (or item inventory).
 
 *(On Steam Deck or controllers, you can bind **Toggle Lantern (Gamepad)** in MCM or map a Steam Input button to the chosen keyboard key.)*
 
@@ -84,6 +84,7 @@ Outputs `dist/ae_lantern.kpf` (`ZIP_STORED`) and `dist/ae_lantern-<version>.zip`
 - Added dynamic `SelfLit` lighting with wall-clearance clipping, close-wall dampening, draw/stow fade, and optional flicker.
 - Added stealth light-gem visibility scaling, underwater auto-dousing, and torch/hearth/decorative-candle relighting.
 - Added MCM page for keybinds, model selection, color presets/custom hue & saturation, brightness, range, and gameplay toggles.
+- Placed the lantern in the item slot (`InvType = Item`) so it appears natively on the Items Wheel and leaves the weapon slot free.
 
 ## AI Notice
 
