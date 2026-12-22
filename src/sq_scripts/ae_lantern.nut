@@ -421,6 +421,17 @@ function AEL_EnsureArm(eye, camAng, now) {
 		Object.SetTransience(o, true);
 		Object.SetName(o, AEL_ARM_NAME);
 		Object.Teleport(o, eye, vector(0.0, camAng.y * 0.75, camAng.z));
+		local ctype = -1;
+		try { ctype = Property.Get(o, "Creature", "Type"); } catch (e) {}
+		if (ctype != 1) {
+			try { Property.Set(o, "Creature", "Type", 1); } catch (e) {}
+			try { ctype = Property.Get(o, "Creature", "Type"); } catch (e) {}
+		}
+		if (ctype != 1) {
+			AEL_DestroyObj(o);
+			g_AELantern.lastError = "ctype=" + ctype;
+			return false;
+		}
 		Object.EndCreate(o);
 		try {
 			if (!Property.Possessed(o, "Puppet"))
