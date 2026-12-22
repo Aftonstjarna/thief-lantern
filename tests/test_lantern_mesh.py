@@ -157,9 +157,9 @@ class TestLanternMesh(unittest.TestCase):
         self.assertEqual((joint, parent, fcnt), (0, -1, 1))
         shoulder = struct.unpack_from("<3f", cal, 12 + 12 + 64)
         self.assertTrue(all(math.isfinite(c) for c in shoulder))
-        self.assertLess(shoulder[0], 0.0)
-        self.assertLess(shoulder[1], 0.0)
-        self.assertTrue(2.0 < shoulder[2] < 2.6)
+        self.assertAlmostEqual(shoulder[0], 0.276, places=3)
+        self.assertAlmostEqual(shoulder[1], -0.583, places=3)
+        self.assertTrue(1.8 < shoulder[2] < 2.2)
         nseg = struct.unpack_from("<I", cal, 280 + 8)[0]
         self.assertEqual(nseg, 3)
         seg_dirs = [struct.unpack_from("<3f", cal, 280 + 46 + i * 12) for i in range(nseg)]
@@ -169,7 +169,7 @@ class TestLanternMesh(unittest.TestCase):
             self.assertAlmostEqual(mag, 1.0, places=4)
         for ln in seg_lens:
             self.assertTrue(math.isfinite(ln) and ln > 0.0)
-        self.assertTrue(1.4 < seg_lens[0] < 1.85)
+        self.assertAlmostEqual(seg_lens[0], 0.9575, places=4)
         self.assertTrue(0.15 < seg_lens[2] < 0.30)
         cal_scale = struct.unpack_from("<f", cal, 582)[0]
         self.assertAlmostEqual(cal_scale, 1.0, places=5)

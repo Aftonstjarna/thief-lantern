@@ -88,6 +88,7 @@ g_AELantern <- {
 	attachLink = 0,
 	armAttached = false,
 	armAttachedAt = -1,
+	armBlockStage = 0,
 	armDiagLogged = false,
 	lightObj = 0,
 	raised = false,
@@ -257,7 +258,15 @@ function AEL_DetachViewFromArm() {
 	g_AELantern.armDiagLogged = false;
 }
 
+function AEL_StopArmBlock() {
+	if (g_AELantern.armBlockStage > 0) {
+		g_AELantern.armBlockStage = 0;
+		try { Debug.Command("block", "0"); } catch (e) {}
+	}
+}
+
 function AEL_ReleasePlyrArm(player, handoffWeapon = 0) {
+	AEL_StopArmBlock();
 	AEL_DetachViewFromArm();
 	local isEquipped = false;
 	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried) && player > 0 && Object.Exists(player)) {
@@ -440,6 +449,7 @@ function AEL_SetRaised(wanted, now) {
 	if (!wanted) {
 		g_AELantern.lungeAt = -1;
 		if (g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0) {
+			AEL_StopArmBlock();
 			if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried)) {
 				try { Weapon.UnEquip(g_AELantern.carried); } catch (e) {}
 			}
@@ -647,6 +657,13 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		local arm = AEL_EnsurePlyrArm(player);
 		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, camAng.z, now)) {
 			usingArm = true;
+			if (g_AELantern.armBlockStage == 0) {
+				try { Debug.Command("block", "1"); } catch (e) {}
+				g_AELantern.armBlockStage = 1;
+			} else if (g_AELantern.armBlockStage == 1 && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 250) {
+				try { Debug.Command("block", "1"); } catch (e) {}
+				g_AELantern.armBlockStage = 2;
+			}
 			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 800) {
 				g_AELantern.armDiagLogged = true;
 				try {
@@ -1366,6 +1383,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.attachLink = 0;
 				g_AELantern.armAttached = false;
 				g_AELantern.armAttachedAt = -1;
+				g_AELantern.armBlockStage = 0;
 				g_AELantern.armDiagLogged = false;
 				g_AELantern.lightObj = 0;
 				g_AELantern.raised = false;
