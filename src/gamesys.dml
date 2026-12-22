@@ -35,14 +35,6 @@ CreateArch "Object" "AE_LanternArm"
 	{
 		"Type" "None"
 	}
-	+ObjProp "CretPose"
-	{
-		"Type" "Motion Name"
-		"Motion" "d99brelx"
-		"Frac" 0.5
-		"Model scale" 1.0
-		"Ballistic" FALSE
-	}
 	+ObjProp "SelfLit" = 28
 	+ObjProp "SelfLitRad" = 0.0
 }

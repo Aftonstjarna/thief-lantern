@@ -225,6 +225,8 @@ function AEL_CleanupOrphans() {
 function AEL_PlayArmMotion(clip, now) {
 	if (g_AELantern.armObj <= 0 || !Object.Exists(g_AELantern.armObj))
 		return false;
+	if (!Property.Possessed(g_AELantern.armObj, "Puppet"))
+		return false;
 	try {
 		Puppet.PlayMotion(g_AELantern.armObj, clip);
 		g_AELantern.armMotion = clip;
