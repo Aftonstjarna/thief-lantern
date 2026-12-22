@@ -22,14 +22,12 @@ const AEL_ITEM_ARCH = "AE_LanternItem";
 const AEL_META_PLAYER = "M-AE_LanternPlayer";
 const AEL_LIGHT_NAME = "AE_LanternLight";
 const AEL_VIEW_NAME = "AE_LanternView";
-const AEL_ARM_ARCH = "AE_LanternArm";
 const AEL_ARM_NAME = "AE_LanternArmObj";
 const AEL_WICK_PREFIX = "AE_LantWick_";
-const AEL_ATTACH_JOINT = 12;          // Right Fingers -> PlayerArm joint 4
-const AEL_ATTACH_ROT_MODE = 2;        // Never Use Joint Rotation (gravity keeps lantern vertical)
-const AEL_IDLE_LOOP_MS = 3300;        // d99brelx = 112 frames @ 30fps (3733 ms)
-const AEL_DRAW_MOT_MS = 520;          // d99bbegn / d99bdown = 18 frames @ 30fps (600 ms)
-const AEL_RELIGHT_MOT_MS = 380;       // GBMID = 11 frames @ 30fps (367 ms)
+const AEL_ARM_MODEL = "armbh";
+const AEL_ATTACH_JOINT = 12;          // Right Fingers
+const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
+const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
 
 // Handheld model presets: [standaloneModel, heldAttachedModel, uniformScale, standaloneFlameZ, attachedFlameZ]
 g_AEL_Models <- [
@@ -85,13 +83,10 @@ g_AELantern <- {
 	carried = 0,
 	viewObj = 0,
 	viewModelName = "",
-	armObj = 0,
+	plyrArmOwned = false,
+	plyrArm = 0,
 	attachLink = 0,
 	armAttached = false,
-	armMotion = "",
-	armNextIdleAt = -1,
-	armRelightUntil = -1,
-	armStowUntil = -1,
 	armDiagLogged = false,
 	lightObj = 0,
 	raised = false,
@@ -223,39 +218,68 @@ function AEL_CleanupOrphans() {
 	}
 }
 
-function AEL_PlayArmMotion(clip, now) {
-	if (g_AELantern.armObj <= 0 || !Object.Exists(g_AELantern.armObj))
-		return false;
-	if (!Property.Possessed(g_AELantern.armObj, "Puppet"))
+function AEL_IsOurPlyrArm(id) {
+	if (id <= 0 || !Object.Exists(id) || !Property.Possessed(id, "Creature"))
 		return false;
 	try {
-		Puppet.PlayMotion(g_AELantern.armObj, clip);
-		g_AELantern.armMotion = clip;
-		return true;
-	} catch (e) {
-		g_AELantern.lastError = "mot:" + e;
-		return false;
-	}
+		local mdl = Property.Get(id, "ModelName", "");
+		if (mdl == null) return false;
+		return mdl.tostring().tolower() == AEL_ARM_MODEL;
+	} catch (e) {}
+	return false;
 }
 
-function AEL_DetachAndHideArm() {
+function AEL_FindOurPlyrArm() {
+	if (AEL_IsOurPlyrArm(g_AELantern.plyrArm))
+		return g_AELantern.plyrArm;
+	local named = AEL_ObjId(Object.Named("PlyrArm"));
+	if (AEL_IsOurPlyrArm(named))
+		return named;
+	return 0;
+}
+
+function AEL_DetachViewFromArm() {
 	if (g_AELantern.attachLink != 0) {
 		try { Link.Destroy(g_AELantern.attachLink); } catch (e) {}
 		g_AELantern.attachLink = 0;
 	}
-	if (g_AELantern.armObj > 0) {
-		AEL_DestroyObj(g_AELantern.armObj);
-		g_AELantern.armObj = 0;
+	if (g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
+		try {
+			foreach (l in Link.GetAll("DetailAttachement", g_AELantern.viewObj)) {
+				try { Link.Destroy(l); } catch (e) {}
+			}
+		} catch (e) {}
+		try { Property.Set(g_AELantern.viewObj, "HasRefs", "", 1); } catch (e) {}
 	}
 	g_AELantern.armAttached = false;
-	g_AELantern.armMotion = "";
-	g_AELantern.armNextIdleAt = -1;
-	g_AELantern.armRelightUntil = -1;
 	g_AELantern.armDiagLogged = false;
 }
 
-function AEL_HideViewModel() {
-	AEL_DetachAndHideArm();
+function AEL_ReleasePlyrArm(player, handoffWeapon = 0) {
+	AEL_DetachViewFromArm();
+	local isEquipped = false;
+	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried) && player > 0 && Object.Exists(player)) {
+		try { isEquipped = Weapon.IsEquipped(player, g_AELantern.carried); } catch (e) {}
+	}
+	local hadOurs = g_AELantern.plyrArmOwned || isEquipped;
+	g_AELantern.plyrArmOwned = false;
+	g_AELantern.plyrArm = 0;
+	if (hadOurs && g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried)) {
+		try { Weapon.UnEquip(g_AELantern.carried); } catch (e) {}
+	}
+	if (handoffWeapon > 0 && Object.Exists(handoffWeapon) && AEL_ObjId(DarkUI.InvWeapon()) == handoffWeapon) {
+		local wepEquipped = false;
+		try { wepEquipped = Weapon.IsEquipped(player, handoffWeapon); } catch (e) {}
+		if (!wepEquipped || AEL_FindOurPlyrArm() > 0) {
+			try { Debug.Command("clear_weapon", ""); } catch (e) {}
+			try { DarkUI.InvSelect(handoffWeapon); } catch (e) {}
+		}
+	}
+}
+
+function AEL_HideViewModel(player = 0) {
+	local p = player > 0 ? player : g_AELantern.player;
+	AEL_ReleasePlyrArm(p, 0);
 	if (g_AELantern.viewObj > 0) {
 		AEL_DestroyObj(g_AELantern.viewObj);
 		g_AELantern.viewObj = 0;
@@ -298,6 +322,16 @@ function AEL_PrepareGear(item) {
 		if (!Property.Possessed(item, "InvType") || Property.Get(item, "InvType", "") != 1)
 			Property.Set(item, "InvType", "", 1);
 	} catch (e) {}
+	try {
+		if (!Property.Possessed(item, "InvLimbModel") || Property.Get(item, "InvLimbModel", "") != AEL_ARM_MODEL)
+			Property.Set(item, "InvLimbModel", "", AEL_ARM_MODEL);
+	} catch (e) {}
+	foreach (p in ["WpnExposure", "SwingExpose"]) {
+		try {
+			if (!Property.Possessed(item, p) || Property.Get(item, p, "") != 0)
+				Property.Set(item, p, "", 0);
+		} catch (e) {}
+	}
 }
 
 function AEL_FindCarriedLantern(player) {
@@ -403,104 +437,107 @@ function AEL_SetRaised(wanted, now) {
 	g_AELantern.raised = wanted;
 	if (!wanted) {
 		g_AELantern.lungeAt = -1;
-		if (g_AELantern.armObj > 0 && Object.Exists(g_AELantern.armObj)) {
-			AEL_PlayArmMotion("d99bdown", now);
-			g_AELantern.armStowUntil = now + AEL_DRAW_MOT_MS;
+		if (g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0) {
+			if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried)) {
+				try { Weapon.UnEquip(g_AELantern.carried); } catch (e) {}
+			}
+			g_AELantern.plyrArmOwned = false;
 		}
-	} else {
-		g_AELantern.armStowUntil = -1;
 	}
 }
 
-function AEL_ArmPitch(rawPitch) {
-	local p = rawPitch;
-	if (p > 180.0) p -= 360.0;
-	if (p < -180.0) p += 360.0;
-	p *= 0.75;
-	if (p < 0.0) p += 360.0;
-	return p;
+function AEL_EnsurePlyrArm(player) {
+	if (g_AELantern.carried <= 0 || !Object.Exists(g_AELantern.carried))
+		return 0;
+	if (!g_AELantern.plyrArmOwned) {
+		local existing = AEL_ObjId(Object.Named("PlyrArm"));
+		if (existing > 0 && Object.Exists(existing) && !AEL_IsOurPlyrArm(existing))
+			return 0;
+		try {
+			if (!Property.Possessed(g_AELantern.carried, "InvLimbModel") ||
+				Property.Get(g_AELantern.carried, "InvLimbModel", "") != AEL_ARM_MODEL)
+				Property.Set(g_AELantern.carried, "InvLimbModel", "", AEL_ARM_MODEL);
+		} catch (e) {}
+		try {
+			Weapon.Equip(g_AELantern.carried, 1);
+			g_AELantern.plyrArmOwned = true;
+			print("[AELantern] Equipped native PlyrArm via carried=" + g_AELantern.carried + "\n");
+		} catch (e) {
+			g_AELantern.lastError = "equip:" + e;
+			return 0;
+		}
+	}
+	local arm = AEL_FindOurPlyrArm();
+	if (arm > 0) {
+		g_AELantern.plyrArm = arm;
+		return arm;
+	}
+	return 0;
 }
 
-function AEL_EnsureArm(eye, camAng, now) {
-	if (g_AELantern.armObj > 0 && Object.Exists(g_AELantern.armObj))
-		return true;
-	local arch = AEL_ObjId(Object.Named(AEL_ARM_ARCH));
-	if (arch >= 0) return false;
-	local o = AEL_ObjId(Object.BeginCreate(arch));
-	if (o <= 0) return false;
+function AEL_EnsureDetailAttach(arm, lungeX, lungeZ) {
+	if (arm <= 0 || g_AELantern.viewObj <= 0 ||
+		!Object.Exists(arm) || !Object.Exists(g_AELantern.viewObj))
+		return false;
 	try {
-		Object.SetTransience(o, true);
-		Object.SetName(o, AEL_ARM_NAME);
-		Object.Teleport(o, eye, vector(0.0, AEL_ArmPitch(camAng.y), camAng.z));
-		local ctype = -1;
-		try { ctype = Property.Get(o, "Creature", "Type"); } catch (e) {}
-		if (ctype != 1) {
-			try { Property.Set(o, "Creature", "Type", 1); } catch (e) {}
-			try { ctype = Property.Get(o, "Creature", "Type"); } catch (e) {}
-		}
-		if (ctype != 1) {
-			AEL_DestroyObj(o);
-			g_AELantern.lastError = "ctype=" + ctype;
+		if (!Property.Possessed(g_AELantern.viewObj, "HasRefs") ||
+			Property.Get(g_AELantern.viewObj, "HasRefs", "") != 0)
+			Property.Set(g_AELantern.viewObj, "HasRefs", "", 0);
+	} catch (e) {}
+	local l = 0;
+	try {
+		l = Link.GetOne("DetailAttachement", g_AELantern.viewObj, arm);
+	} catch (e) {}
+	if (!l) {
+		try {
+			foreach (old in Link.GetAll("DetailAttachement", g_AELantern.viewObj)) {
+				try { Link.Destroy(old); } catch (e) {}
+			}
+		} catch (e) {}
+		try {
+			l = Link.Create("DetailAttachement", g_AELantern.viewObj, arm);
+			if (!l) return false;
+			LinkTools.LinkSetData(l, "Type", AEL_DET_TYPE_JOINT);
+			LinkTools.LinkSetData(l, "joint", AEL_ATTACH_JOINT);
+			LinkTools.LinkSetData(l, "rel pos", vector(0.0, 0.0, 0.0));
+			LinkTools.LinkSetData(l, "rel rot", vector(0.0, 0.0, 0.0));
+			LinkTools.LinkSetData(l, "Flags", AEL_DET_FLAGS);
+			g_AELantern.attachLink = l;
+			g_AELantern.armAttached = true;
+			print("[AELantern] DetailAttached view=" + g_AELantern.viewObj + " -> PlyrArm=" + arm + " joint=" + AEL_ATTACH_JOINT + " flags=" + AEL_DET_FLAGS + "\n");
+		} catch (e) {
+			g_AELantern.lastError = "att:" + e;
 			return false;
 		}
-		Object.EndCreate(o);
-		try {
-			if (!Property.Possessed(o, "Puppet"))
-				Property.Add(o, "Puppet");
-		} catch (e) {}
-		g_AELantern.armObj = o;
-		g_AELantern.armAttached = false;
-		g_AELantern.attachLink = 0;
-		g_AELantern.armRelightUntil = -1;
-		AEL_PlayArmMotion("d99bbegn", now);
-		g_AELantern.armNextIdleAt = now + AEL_DRAW_MOT_MS;
-		print("[AELantern] Spawned arm=" + o + " puppet=" + Property.Possessed(o, "Puppet") + " mot=" + g_AELantern.armMotion + "\n");
-		return true;
-	} catch (e) {
-		AEL_DestroyObj(o);
-		g_AELantern.lastError = "arm:" + e;
-		return false;
-	}
-}
-
-function AEL_EnsureAttachment() {
-	if (g_AELantern.armObj <= 0 || g_AELantern.viewObj <= 0 ||
-		!Object.Exists(g_AELantern.armObj) || !Object.Exists(g_AELantern.viewObj))
-		return false;
-	if (g_AELantern.armAttached) {
-		try {
-			if (Link.GetOne("CreatureAttachment", g_AELantern.armObj, g_AELantern.viewObj))
-				return true;
-		} catch (e) {}
-		g_AELantern.armAttached = false;
-		g_AELantern.attachLink = 0;
-	}
-	try {
-		local l = Link.Create("CreatureAttachment", g_AELantern.armObj, g_AELantern.viewObj);
-		if (!l) return false;
-		try { LinkTools.LinkSetData(l, "Joint", AEL_ATTACH_JOINT); } catch (e) {}
-		try { LinkTools.LinkSetData(l, "Rot Mode", AEL_ATTACH_ROT_MODE); } catch (e) {}
-		try { LinkTools.LinkSetData(l, "Is Weapon?", 0); } catch (e) {}
+	} else {
 		g_AELantern.attachLink = l;
 		g_AELantern.armAttached = true;
-		print("[AELantern] Attached view=" + g_AELantern.viewObj + " to arm=" + g_AELantern.armObj + " joint=" + AEL_ATTACH_JOINT + " rot=" + AEL_ATTACH_ROT_MODE + "\n");
-		return true;
-	} catch (e) {
-		g_AELantern.lastError = "att:" + e;
-		return false;
 	}
+	try {
+		if (lungeX != 0.0 || lungeZ != 0.0)
+			LinkTools.LinkSetData(l, "rel pos", vector(lungeX * 0.45, 0.0, lungeZ * 0.45));
+		else
+			LinkTools.LinkSetData(l, "rel pos", vector(0.0, 0.0, 0.0));
+	} catch (e) {}
+	return true;
 }
 
 function AEL_EnsureViewModel(eye, useArm) {
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local wantedModel = useArm ? preset[1] : preset[0];
 	local scaleVal = preset[2];
+	local wantRefs = useArm ? 0 : 1;
 	if (g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
 		if (g_AELantern.viewModelName != wantedModel) {
 			try { Property.Set(g_AELantern.viewObj, "ModelName", "", wantedModel); } catch (e) {}
 			try { Property.Set(g_AELantern.viewObj, "Scale", "", vector(scaleVal, scaleVal, scaleVal)); } catch (e) {}
 			g_AELantern.viewModelName = wantedModel;
 		}
+		try {
+			if (!Property.Possessed(g_AELantern.viewObj, "HasRefs") ||
+				Property.Get(g_AELantern.viewObj, "HasRefs", "") != wantRefs)
+				Property.Set(g_AELantern.viewObj, "HasRefs", "", wantRefs);
+		} catch (e) {}
 		return true;
 	}
 	local o = AEL_ObjId(Object.BeginCreate(-1));
@@ -510,7 +547,7 @@ function AEL_EnsureViewModel(eye, useArm) {
 		Object.SetName(o, AEL_VIEW_NAME);
 		Property.Set(o, "ModelName", "", wantedModel);
 		Property.Set(o, "RenderType", "", 0);
-		Property.Set(o, "HasRefs", "", 1);
+		Property.Set(o, "HasRefs", "", wantRefs);
 		Property.Set(o, "Scale", "", vector(scaleVal, scaleVal, scaleVal));
 		Property.Set(o, "SelfLit", "", 120);
 		Property.Set(o, "SelfLitRad", "", 0.0);
@@ -577,7 +614,8 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		}
 	}
 
-	local weaponDrawn = AEL_ObjId(DarkUI.InvWeapon()) > 0;
+	local curWeapon = AEL_ObjId(DarkUI.InvWeapon());
+	local weaponDrawn = curWeapon > 0;
 	local sideY = weaponDrawn ? 0.58 : -0.58;
 	local dropZ = (1.0 - height) * -0.95;
 	local targetLocal = vector(1.22 + lungeX, sideY + swayY, -0.44 + dropZ + swayZ + lungeZ);
@@ -593,45 +631,37 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local usingArm = false;
-	local wantArm = g_AELantern.cfgViewModel && g_AELantern.cfgArm && !weaponDrawn && height > 0.04;
+	local wantArm = g_AELantern.cfgViewModel && g_AELantern.cfgArm && !weaponDrawn && g_AELantern.raised;
 
-	if (wantArm) {
-		if (AEL_EnsureArm(eye, camAng, now) && AEL_EnsureViewModel(eye, true) && AEL_EnsureAttachment()) {
+	if (weaponDrawn) {
+		AEL_ReleasePlyrArm(player, curWeapon);
+	} else if (wantArm) {
+		local arm = AEL_EnsurePlyrArm(player);
+		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ)) {
 			usingArm = true;
-			local armDropZ = (1.0 - height) * -0.85;
-			local armLocal = vector(-0.35, 0.55 + swayY * 0.5, -1.45 + armDropZ + swayZ * 0.5);
-			local armPos = Camera.CameraToWorld(armLocal);
-			local aDelta = armPos - eye;
-			local aDist = sqrt(aDelta.Dot(aDelta));
-			if (aDist > 0.0001) {
-				local aDir = aDelta * (1.0 / aDist);
-				local aClear = AEL_ClearDistance(player, eye, aDir, aDist);
-				if (aClear < aDist) {
-					local aKeep = aClear > 0.14 ? aClear - 0.10 : 0.04;
-					armPos = eye + aDir * aKeep;
-				}
-			}
-			Object.Teleport(g_AELantern.armObj, armPos, vector(0.0, AEL_ArmPitch(camAng.y), camAng.z));
 			if (height > 0.5 && !g_AELantern.armDiagLogged) {
 				g_AELantern.armDiagLogged = true;
 				try {
 					print("[AELantern] Pose eye=" + eye
-						+ " arm=" + Object.Position(g_AELantern.armObj)
-						+ " view=" + Object.Position(g_AELantern.viewObj)
+						+ " arm=" + arm
+						+ " armPos=" + Object.Position(arm)
+						+ " viewPos=" + Object.Position(g_AELantern.viewObj)
 						+ " mdl=" + g_AELantern.viewModelName
 						+ " refs=" + Property.Get(g_AELantern.viewObj, "HasRefs", "")
 						+ " camAng=" + camAng + "\n");
 				} catch (e) {}
 			}
-			if (g_AELantern.raised && now >= g_AELantern.armNextIdleAt && now >= g_AELantern.armRelightUntil) {
-				AEL_PlayArmMotion("d99brelx", now);
-				g_AELantern.armNextIdleAt = now + AEL_IDLE_LOOP_MS;
-			}
-		} else {
-			AEL_DetachAndHideArm();
+		} else if (g_AELantern.plyrArmOwned) {
+			usingArm = true;
 		}
 	} else {
-		AEL_DetachAndHideArm();
+		if (!g_AELantern.cfgArm || !g_AELantern.cfgViewModel) {
+			AEL_ReleasePlyrArm(player, 0);
+		} else if (g_AELantern.armAttached && AEL_FindOurPlyrArm() > 0 && height > 0.04) {
+			usingArm = true;
+		} else {
+			AEL_ReleasePlyrArm(player, 0);
+		}
 	}
 
 	if (!usingArm) {
@@ -641,7 +671,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 				Object.Teleport(g_AELantern.viewObj, worldPos, vector(0.0, 0.0, camAng.z));
 			}
 		} else {
-			AEL_HideViewModel();
+			AEL_HideViewModel(player);
 		}
 	}
 
@@ -654,11 +684,12 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		return false;
 
 	local flamePos = worldPos + vector(0.0, 0.0, preset[3]);
-	if (usingArm && g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
+	if (usingArm && g_AELantern.armAttached && g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
 		try {
 			local vpos = Object.Position(g_AELantern.viewObj);
 			local vd = vpos - eye;
-			if (vd.Dot(vd) < 25.0) {
+			local vd2 = vd.Dot(vd);
+			if (vd2 > 0.01 && vd2 < 25.0) {
 				local cand = vpos + vector(0.0, 0.0, preset[4]);
 				local fd = cand - eye;
 				local fLen = sqrt(fd.Dot(fd));
@@ -764,7 +795,7 @@ function AEL_Douse(player, now) {
 	g_AELantern.raised = false;
 	g_AELantern.poseHeight = 0.0;
 	g_AELantern.lungeAt = -1;
-	AEL_HideViewModel();
+	AEL_HideViewModel(player);
 	AEL_HideLight();
 	AEL_ReleaseVisibility(player, now);
 	local curItem = AEL_ObjId(DarkUI.InvItem());
@@ -1088,11 +1119,6 @@ function AEL_TryRelight(player, now) {
 
 	if (bestId <= 0) return false;
 	g_AELantern.lungeAt = now;
-	if (g_AELantern.armObj > 0 && g_AELantern.armAttached) {
-		AEL_PlayArmMotion("GBMID", now);
-		g_AELantern.armRelightUntil = now + AEL_RELIGHT_MOT_MS;
-		g_AELantern.armNextIdleAt = now + AEL_RELIGHT_MOT_MS;
-	}
 
 	if (!Property.Possessed(bestId, "AnimLight")) {
 		return AEL_AddCandleFlame(bestId);
@@ -1183,7 +1209,7 @@ function AEL_Tick(player, now) {
 	if (remote || handsBusy) {
 		AEL_SetRaised(false, now);
 		g_AELantern.poseHeight = 0.0;
-		AEL_HideViewModel();
+		AEL_HideViewModel(player);
 		AEL_HideLight();
 		AEL_ReleaseVisibility(player, now);
 		return;
@@ -1202,7 +1228,7 @@ function AEL_Tick(player, now) {
 	if (g_AELantern.poseHeight > 0.01 || g_AELantern.raised) {
 		lit = AEL_UpdateHeldAndLight(player, now, g_AELantern.poseHeight);
 	} else {
-		AEL_HideViewModel();
+		AEL_HideViewModel(player);
 		AEL_HideLight();
 	}
 	AEL_UpdateVisibility(player, now, lit, g_AELantern.poseHeight);
@@ -1262,7 +1288,7 @@ class AELanternPlayer extends SqRootScript {
 		} else {
 			if (g_AELantern.playerScript == this)
 				g_AELantern.playerScript = null;
-			AEL_HideViewModel();
+			AEL_HideViewModel(selfId);
 			AEL_HideLight();
 			AEL_ReleaseVisibility(selfId, Engine.SimTime());
 		}
@@ -1271,9 +1297,10 @@ class AELanternPlayer extends SqRootScript {
 	function OnEndScript() {
 		if (g_AELantern.playerScript == this)
 			g_AELantern.playerScript = null;
-		AEL_HideViewModel();
+		local selfId = AEL_ObjId(self);
+		AEL_HideViewModel(selfId);
 		AEL_HideLight();
-		AEL_ReleaseVisibility(AEL_ObjId(self), Engine.SimTime());
+		AEL_ReleaseVisibility(selfId, Engine.SimTime());
 	}
 
 	function OnContainer() {
@@ -1288,7 +1315,7 @@ class AELanternPlayer extends SqRootScript {
 	function OnDatabaseSave() {
 		local selfId = AEL_ObjId(self);
 		g_AELantern.savedDrawn = g_AELantern.raised && g_AELantern.poseHeight > 0.1;
-		AEL_HideViewModel();
+		AEL_HideViewModel(selfId);
 		AEL_HideLight();
 		AEL_ReleaseVisibility(selfId, Engine.SimTime());
 	}
@@ -1326,13 +1353,10 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.carried = 0;
 				g_AELantern.viewObj = 0;
 				g_AELantern.viewModelName = "";
-				g_AELantern.armObj = 0;
+				g_AELantern.plyrArmOwned = false;
+				g_AELantern.plyrArm = 0;
 				g_AELantern.attachLink = 0;
 				g_AELantern.armAttached = false;
-				g_AELantern.armMotion = "";
-				g_AELantern.armNextIdleAt = -1;
-				g_AELantern.armRelightUntil = -1;
-				g_AELantern.armStowUntil = -1;
 				g_AELantern.armDiagLogged = false;
 				g_AELantern.lightObj = 0;
 				g_AELantern.raised = false;
@@ -1363,14 +1387,14 @@ class AELanternOverlay extends IDarkOverlayHandler {
 
 			if (g_AELantern.cfgDebug && Quest.Get("HideInterface") == 0) {
 				local curItem = AEL_ObjId(DarkUI.InvItem());
-				local mdlName = g_AEL_Models[g_AELantern.cfgModelIdx][0];
+				local mdlName = g_AELantern.viewModelName != "" ? g_AELantern.viewModelName : g_AEL_Models[g_AELantern.cfgModelIdx][0];
 				local line = "[Lantern] arch=" + arch
 					+ " item=" + g_AELantern.carried
 					+ " sel=" + curItem
 					+ " raised=" + (g_AELantern.raised ? "1" : "0")
-					+ " arm=" + g_AELantern.armObj
+					+ " arm=" + g_AELantern.plyrArm
+					+ " own=" + (g_AELantern.plyrArmOwned ? "1" : "0")
 					+ " att=" + (g_AELantern.armAttached ? "1" : "0")
-					+ " mot=" + g_AELantern.armMotion
 					+ " mdl=" + mdlName
 					+ " pwr=" + g_AELantern.lastPower;
 				if (g_AELantern.lastError != "")

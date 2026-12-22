@@ -11,6 +11,9 @@ CreateArch "Object" "AE_LanternItem"
 		"Resource" "aelant"
 	}
 	+ObjProp "InvType" = Item
+	+ObjProp "InvLimbModel" = armbh
+	+ObjProp "WpnExposure" = 0
+	+ObjProp "SwingExpose" = 0
 	+ObjProp "NoDrop" = TRUE
 	+ObjProp "InvCycleOrder" = "0.5"
 	+ObjProp "FrobInfo"
@@ -23,24 +26,6 @@ CreateArch "Object" "AE_LanternItem"
 		"Script 0" "AELanternItem"
 		"Don't Inherit" FALSE
 	}
-}
-
-CreateArch "Object" "AE_LanternArm"
-{
-	+ObjProp "ModelName" = armbh
-	+ObjProp "Creature"
-	{
-		"Type" "PlayerArm"
-	}
-	+ObjProp "NonPhysCreature" = TRUE
-	+ObjProp "RenderType" = Normal
-	+ObjProp "HasRefs" = TRUE
-	+ObjProp "PhysType"
-	{
-		"Type" "None"
-	}
-	+ObjProp "SelfLit" = 28
-	+ObjProp "SelfLitRad" = 0.0
 }
 
 CreateArch "MetaProperty" "M-AE_LanternPlayer"
