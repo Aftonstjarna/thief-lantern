@@ -26,7 +26,7 @@ const AEL_VIEW_NAME = "AE_LanternView";
 const AEL_FLAME_NAME = "AE_LanternFlame";
 const AEL_ARM_NAME = "AE_LanternArmObj";
 const AEL_WICK_PREFIX = "AE_LantWick_";
-const AEL_HLAMP_WICK_Z = -0.465;
+const AEL_HLAMP_WICK_Z = -0.445;
 const AEL_ARM_MODEL = "armbh";
 const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
@@ -37,7 +37,7 @@ g_AEL_Models <- [
 	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734,  0.000,  0.0],
 	["lantern", "lantern", 0.42, 0.78, -0.108, -0.201, -0.406, 90.0],
 	["roblant", "roblant", 0.36, 0.67, -0.167, -0.311, -0.295,  0.0],
-	["hlamp",   "hlamp",   0.19, 0.34, -0.072, -0.129, -0.510,  0.0]
+	["hlamp",   "hlamp",   0.19, 0.34, -0.072, -0.129, -0.510, 45.0]
 ];
 
 // Color presets: [hue, saturation]
