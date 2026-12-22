@@ -31,7 +31,7 @@ const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
 
 // Handheld model presets: [standaloneModel, heldAttachedModel, uniformScale, standaloneFlameZ, attachedFlameZ]
 g_AEL_Models <- [
-	["aelant",  "aelanth", 0.58, -0.011, -0.557],
+	["aelant",  "aelanth", 0.58, -0.011, -0.531],
 	["lantern", "lantern", 0.48,  0.00,  -0.05],
 	["roblant", "roblant", 0.44,  0.02,  -0.04],
 	["hlamp",   "hlamp",   0.36, -0.04,  -0.06]
@@ -477,7 +477,7 @@ function AEL_EnsurePlyrArm(player) {
 	return 0;
 }
 
-function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, now) {
+function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, yawDeg, now) {
 	if (arm <= 0 || g_AELantern.viewObj <= 0 ||
 		!Object.Exists(arm) || !Object.Exists(g_AELantern.viewObj))
 		return false;
@@ -502,7 +502,7 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, now) {
 			LinkTools.LinkSetData(l, "Type", AEL_DET_TYPE_JOINT);
 			LinkTools.LinkSetData(l, "joint", AEL_ATTACH_JOINT);
 			LinkTools.LinkSetData(l, "rel pos", vector(0.0, 0.0, 0.0));
-			LinkTools.LinkSetData(l, "rel rot", vector(0.0, 0.0, 0.0));
+			LinkTools.LinkSetData(l, "rel rot", vector(0.0, 0.0, yawDeg));
 			LinkTools.LinkSetData(l, "Flags", AEL_DET_FLAGS);
 			g_AELantern.attachLink = l;
 			g_AELantern.armAttached = true;
@@ -523,6 +523,9 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, now) {
 			LinkTools.LinkSetData(l, "rel pos", vector(lungeX * 0.45, 0.0, lungeZ * 0.45));
 		else
 			LinkTools.LinkSetData(l, "rel pos", vector(0.0, 0.0, 0.0));
+	} catch (e) {}
+	try {
+		LinkTools.LinkSetData(l, "rel rot", vector(0.0, 0.0, yawDeg));
 	} catch (e) {}
 	return true;
 }
@@ -642,7 +645,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		AEL_ReleasePlyrArm(player, curWeapon);
 	} else if (wantArm) {
 		local arm = AEL_EnsurePlyrArm(player);
-		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, now)) {
+		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, camAng.z, now)) {
 			usingArm = true;
 			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 800) {
 				g_AELantern.armDiagLogged = true;

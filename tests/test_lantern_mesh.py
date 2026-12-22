@@ -139,8 +139,8 @@ class TestLanternMesh(unittest.TestCase):
     def test_lgmd_v4_structure_and_integrity(self) -> None:
         self._verify_lgmd_v4(MODEL_PATH, max_radius=1.15)
         held_min, held_max = self._verify_lgmd_v4(HELD_MODEL_PATH, max_radius=1.5)
-        # Grip-anchored held mesh must place the upper strap arch above Z=0 over Garrett's fingers
-        self.assertGreaterEqual(held_max[2], 0.04)
+        # Grip-anchored held mesh seats the top strap pad flush on Garrett's fingers
+        self.assertTrue(0.0 <= held_max[2] <= 0.05)
         self.assertLess(held_min[2], -1.1)
 
     def test_arm_cal_skeleton(self) -> None:
@@ -153,7 +153,9 @@ class TestLanternMesh(unittest.TestCase):
         self.assertEqual((joint, parent, fcnt), (0, -1, 1))
         shoulder = struct.unpack_from("<3f", cal, 12 + 12 + 64)
         self.assertTrue(all(math.isfinite(c) for c in shoulder))
-        self.assertGreater(shoulder[2], 2.5)
+        self.assertLess(shoulder[0], 0.0)
+        self.assertLess(shoulder[1], 0.0)
+        self.assertTrue(1.0 < shoulder[2] < 2.2)
         nseg = struct.unpack_from("<I", cal, 280 + 8)[0]
         self.assertEqual(nseg, 3)
         seg_dirs = [struct.unpack_from("<3f", cal, 280 + 46 + i * 12) for i in range(nseg)]
@@ -163,6 +165,7 @@ class TestLanternMesh(unittest.TestCase):
             self.assertAlmostEqual(mag, 1.0, places=4)
         for ln in seg_lens:
             self.assertTrue(math.isfinite(ln) and ln > 0.0)
+        self.assertGreater(seg_lens[0], 1.5)
         cal_scale = struct.unpack_from("<f", cal, 582)[0]
         self.assertAlmostEqual(cal_scale, 1.0, places=5)
 
