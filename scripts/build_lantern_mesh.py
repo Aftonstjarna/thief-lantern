@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""Generate a clean-room Victorian streetlamp-head handheld lantern (LGMD v4) and procedural textures.
+
+Zero external dependencies (Python stdlib only). Outputs:
+  - src/obj/aelant.bin
+  - src/obj/txt16/aelant_{ir,br,gl,fl}.png
+  - src/obj/txt/aelant_{ir,br,gl,fl}.png
+  - src/obj/txt16/aelant_{gl,fl}.mtl
+"""
+
+from __future__ import annotations
+
+import math
+import struct
+import zlib
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+OBJ_DIR = REPO_ROOT / "src" / "obj"
+TXT16_DIR = OBJ_DIR / "txt16"
+TXT_DIR = OBJ_DIR / "txt"
+
+MAT_IRON = 0
+MAT_BRASS = 1
+MAT_GLASS = 2
+MAT_FLAME = 3
+
+MATERIALS = [
+    ("aelant_ir.png", 1, 0.0, 0.0),
+    ("aelant_br.png", 2, 0.0, 0.0),
+    ("aelant_gl.png", 3, 0.0, 1.0),
+    ("aelant_fl.png", 4, 0.0, 1.0),
+]
+
+FLAME_CENTER = (0.0, 0.0, -0.02)
+
+
+# ---------------------------------------------------------------------------
+# Minimal PNG writer (pure stdlib)
+# ---------------------------------------------------------------------------
+
+def _png_chunk(tag: bytes, payload: bytes) -> bytes:
+    crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+    return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+
+def write_png_rgba(path: Path, width: int, height: int, pixels: bytes) -> None:
+    if len(pixels) != width * height * 4:
+        raise ValueError("Invalid pixel buffer size")
+    raw_rows = bytearray()
+    stride = width * 4
+    for y in range(height):
+        raw_rows.append(0)  # filter type 0 (None)
+        raw_rows.extend(pixels[y * stride : (y + 1) * stride])
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(raw_rows), level=9)
+    data = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def _clamp_u8(v: float) -> int:
+    return max(0, min(255, int(round(v))))
+
+
+def _hash2(x: int, y: int, seed: int) -> float:
+    n = (x * 374761393 + y * 668265263 + seed * 1442695041) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    n = n ^ (n >> 16)
+    return n / 4294967295.0
+
+
+def _smooth_noise(x: float, y: float, period: int, seed: int) -> float:
+    xi = int(math.floor(x))
+    yi = int(math.floor(y))
+    xf = x - xi
+    yf = y - yi
+    u = xf * xf * (3.0 - 2.0 * xf)
+    v = yf * yf * (3.0 - 2.0 * yf)
+    x0 = xi % period
+    y0 = yi % period
+    x1 = (x0 + 1) % period
+    y1 = (y0 + 1) % period
+    a = _hash2(x0, y0, seed)
+    b = _hash2(x1, y0, seed)
+    c = _hash2(x0, y1, seed)
+    d = _hash2(x1, y1, seed)
+    return (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v
+
+
+def make_iron_texture(size: int = 64) -> bytes:
+    out = bytearray(size * size * 4)
+    for y in range(size):
+        for x in range(size):
+            n1 = _smooth_noise(x / 8.0, y / 8.0, 8, 11)
+            n2 = _smooth_noise(x / 4.0, y / 4.0, 16, 23)
+            grain = _hash2(x, y, 37)
+            hammer = n1 * 0.55 + n2 * 0.30 + grain * 0.15
+            # Subtle riveted border band near top/bottom edges
+            edge = 0.0
+            if y in (3, 4, size - 5, size - 4):
+                edge = 0.08
+                if x % 10 in (4, 5):
+                    edge = 0.22
+            base = 0.14 + 0.16 * hammer + edge
+            idx = (y * size + x) * 4
+            out[idx] = _clamp_u8(base * 235)
+            out[idx + 1] = _clamp_u8(base * 230)
+            out[idx + 2] = _clamp_u8(base * 240)
+            out[idx + 3] = 255
+    return bytes(out)
+
+
+def make_brass_texture(size: int = 64) -> bytes:
+    out = bytearray(size * size * 4)
+    for y in range(size):
+        for x in range(size):
+            n1 = _smooth_noise(x / 8.0, y / 8.0, 8, 41)
+            n2 = _smooth_noise(x / 4.0, y / 4.0, 16, 53)
+            brush = _smooth_noise(x / 2.0, y / 16.0, 32, 67)
+            patina = n1 * 0.45 + n2 * 0.30 + brush * 0.25
+            band = 0.10 if y in (0, 1, size - 2, size - 1) else 0.0
+            r = 0.48 + 0.34 * patina + band * 0.6
+            g = 0.36 + 0.28 * patina + band * 0.45
+            b = 0.14 + 0.14 * patina
+            idx = (y * size + x) * 4
+            out[idx] = _clamp_u8(r * 255)
+            out[idx + 1] = _clamp_u8(g * 255)
+            out[idx + 2] = _clamp_u8(b * 255)
+            out[idx + 3] = 255
+    return bytes(out)
+
+
+def make_glass_texture(size: int = 64) -> bytes:
+    out = bytearray(size * size * 4)
+    half = (size - 1) * 0.5
+    for y in range(size):
+        for x in range(size):
+            nx = (x - half) / half
+            ny = (y - half) / half
+            # Brighter warm core slightly below center (where flame sits)
+            dist = math.sqrt(nx * nx * 1.15 + (ny - 0.12) * (ny - 0.12) * 0.95)
+            glow = max(0.0, 1.0 - dist * 0.72)
+            glow = glow * glow * (3.0 - 2.0 * glow)
+            frost = (_smooth_noise(x / 5.0, y / 5.0, 13, 89) - 0.5) * 0.08
+            # Dark leaded iron border + subtle diamond glazing muntin
+            border = min(x, y, size - 1 - x, size - 1 - y)
+            lead = 1.0 if border < 3 else (0.55 if border == 3 else 0.0)
+            muntin_d = abs(abs(nx) + abs(ny) - 0.95)
+            if muntin_d < 0.055 and border >= 3:
+                lead = max(lead, 0.72)
+            core = max(0.0, min(1.0, 0.36 + 0.64 * glow + frost))
+            r = (0.86 + 0.14 * core) * (1.0 - lead * 0.80) + 0.08 * lead
+            g = (0.50 + 0.44 * core) * (1.0 - lead * 0.82) + 0.07 * lead
+            b = (0.14 + 0.44 * core * core) * (1.0 - lead * 0.82) + 0.07 * lead
+            idx = (y * size + x) * 4
+            out[idx] = _clamp_u8(r * 255)
+            out[idx + 1] = _clamp_u8(g * 255)
+            out[idx + 2] = _clamp_u8(b * 255)
+            out[idx + 3] = 255
+    return bytes(out)
+
+
+def make_flame_texture(size: int = 64) -> bytes:
+    out = bytearray(size * size * 4)
+    half = (size - 1) * 0.5
+    for y in range(size):
+        for x in range(size):
+            nx = (x - half) / half
+            ny = (y - half) / half
+            d = math.sqrt(nx * nx * 1.1 + ny * ny * 0.9)
+            t = max(0.0, 1.0 - d)
+            r = 1.0
+            g = 0.58 + 0.42 * (t ** 0.75)
+            b = 0.12 + 0.82 * (t ** 2.2)
+            idx = (y * size + x) * 4
+            out[idx] = _clamp_u8(r * 255)
+            out[idx + 1] = _clamp_u8(g * 255)
+            out[idx + 2] = _clamp_u8(b * 255)
+            out[idx + 3] = 255
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# Minimal LGMD v4 mesh builder (outward CW winding verified on LANTERN.BIN)
+# ---------------------------------------------------------------------------
+
+Vec3 = tuple[float, float, float]
+Vec2 = tuple[float, float]
+
+
+def _sub(a: Vec3, b: Vec3) -> Vec3:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _add(a: Vec3, b: Vec3) -> Vec3:
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _scale(a: Vec3, s: float) -> Vec3:
+    return (a[0] * s, a[1] * s, a[2] * s)
+
+
+def _dot(a: Vec3, b: Vec3) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a: Vec3, b: Vec3) -> Vec3:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _norm(v: Vec3) -> Vec3:
+    length = math.sqrt(_dot(v, v))
+    if length < 1e-8:
+        return (0.0, 0.0, 1.0)
+    return (v[0] / length, v[1] / length, v[2] / length)
+
+
+def pack_normal(nx: float, ny: float, nz: float) -> int:
+    ix = max(-256, min(256, int(round(nx * 256.0)))) & 0x3FF
+    iy = max(-256, min(256, int(round(ny * 256.0)))) & 0x3FF
+    iz = max(-256, min(256, int(round(nz * 256.0)))) & 0x3FF
+    return (ix << 22) | (iy << 12) | (iz << 2)
+
+
+class Lgmv4Builder:
+    """Builds a single-subobject Dark Engine LGMD v4 binary mesh."""
+
+    def __init__(self, name: str = "aelant") -> None:
+        self.name = name
+        self.pts: list[Vec3] = []
+        self._pt_map: dict[tuple[int, int, int], int] = {}
+        self.uvs: list[Vec2] = []
+        self._uv_map: dict[tuple[int, int], int] = {}
+        self.norms: list[Vec3] = []
+        self._norm_map: dict[tuple[int, int, int], int] = {}
+        self.lights: list[tuple[int, int]] = []  # (vert_idx, packed_norm)
+        self._light_map: dict[tuple[int, int], int] = {}
+        self.tris: list[tuple[int, tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], int]] = []
+        self.vhots: list[tuple[int, Vec3]] = []
+
+    def add_vert(self, p: Vec3) -> int:
+        key = (round(p[0] * 10000), round(p[1] * 10000), round(p[2] * 10000))
+        if key not in self._pt_map:
+            self._pt_map[key] = len(self.pts)
+            self.pts.append((float(p[0]), float(p[1]), float(p[2])))
+        return self._pt_map[key]
+
+    def add_uv(self, uv: Vec2) -> int:
+        key = (round(uv[0] * 10000), round(uv[1] * 10000))
+        if key not in self._uv_map:
+            self._uv_map[key] = len(self.uvs)
+            self.uvs.append((float(uv[0]), float(uv[1])))
+        return self._uv_map[key]
+
+    def add_norm(self, n: Vec3) -> int:
+        nn = _norm(n)
+        key = (round(nn[0] * 10000), round(nn[1] * 10000), round(nn[2] * 10000))
+        if key not in self._norm_map:
+            self._norm_map[key] = len(self.norms)
+            self.norms.append(nn)
+        return self._norm_map[key]
+
+    def add_light(self, v_idx: int, n: Vec3) -> int:
+        pk = pack_normal(n[0], n[1], n[2])
+        key = (v_idx, pk)
+        if key not in self._light_map:
+            self._light_map[key] = len(self.lights)
+            self.lights.append(key)
+        return self._light_map[key]
+
+    def add_tri(self, p0: Vec3, p1: Vec3, p2: Vec3, uv0: Vec2, uv1: Vec2, uv2: Vec2, mat_idx: int, outward: Vec3) -> None:
+        """Add a triangle oriented so Dark Engine outward normal ((p2-p0)x(p1-p0)) aligns with `outward`."""
+        e1 = _sub(p1, p0)
+        e2 = _sub(p2, p0)
+        cw_n = _cross(e2, e1)  # Dark Engine uses CW outward winding
+        if _dot(cw_n, cw_n) < 1e-12:
+            return
+        if _dot(cw_n, outward) < 0.0:
+            p1, p2 = p2, p1
+            uv1, uv2 = uv2, uv1
+            cw_n = _scale(cw_n, -1.0)
+        n = _norm(cw_n)
+        v0, v1, v2 = self.add_vert(p0), self.add_vert(p1), self.add_vert(p2)
+        u0, u1, u2 = self.add_uv(uv0), self.add_uv(uv1), self.add_uv(uv2)
+        ni = self.add_norm(n)
+        l0, l1, l2 = self.add_light(v0, n), self.add_light(v1, n), self.add_light(v2, n)
+        self.tris.append((mat_idx, (v0, v1, v2), (l0, l1, l2), (u0, u1, u2), ni))
+
+    def add_quad(self, p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, mat_idx: int, outward: Vec3, uv_scale: float = 1.0) -> None:
+        uv0, uv1, uv2, uv3 = (0.0, uv_scale), (uv_scale, uv_scale), (uv_scale, 0.0), (0.0, 0.0)
+        self.add_tri(p0, p1, p2, uv0, uv1, uv2, mat_idx, outward)
+        self.add_tri(p0, p2, p3, uv0, uv2, uv3, mat_idx, outward)
+
+    def add_frustum(
+        self,
+        ring_bot: list[Vec3],
+        ring_top: list[Vec3],
+        mat_idx: int,
+        cap_bot: bool = False,
+        cap_top: bool = False,
+        uv_scale: float = 1.0,
+    ) -> None:
+        n = len(ring_bot)
+        c_bot = _scale((sum(p[0] for p in ring_bot), sum(p[1] for p in ring_bot), sum(p[2] for p in ring_bot)), 1.0 / n)
+        c_top = _scale((sum(p[0] for p in ring_top), sum(p[1] for p in ring_top), sum(p[2] for p in ring_top)), 1.0 / n)
+        for i in range(n):
+            j = (i + 1) % n
+            mid = _scale(_add(_add(ring_bot[i], ring_bot[j]), _add(ring_top[i], ring_top[j])), 0.25)
+            axis_mid = _scale(_add(c_bot, c_top), 0.5)
+            outward = _sub(mid, axis_mid)
+            self.add_quad(ring_bot[i], ring_bot[j], ring_top[j], ring_top[i], mat_idx, outward, uv_scale)
+        if cap_bot:
+            for i in range(n):
+                j = (i + 1) % n
+                self.add_tri(c_bot, ring_bot[j], ring_bot[i], (0.5, 0.5), (0.0, 1.0), (1.0, 1.0), mat_idx, (0.0, 0.0, -1.0))
+        if cap_top:
+            for i in range(n):
+                j = (i + 1) % n
+                self.add_tri(c_top, ring_top[i], ring_top[j], (0.5, 0.5), (0.0, 0.0), (1.0, 0.0), mat_idx, (0.0, 0.0, 1.0))
+
+    def add_prism_between(self, a: Vec3, b: Vec3, radius: float, mat_idx: int, sides: int = 4) -> None:
+        axis = _sub(b, a)
+        dir_v = _norm(axis)
+        ref = (0.0, 0.0, 1.0) if abs(dir_v[2]) < 0.9 else (1.0, 0.0, 0.0)
+        u = _norm(_cross(dir_v, ref))
+        v = _norm(_cross(dir_v, u))
+        ring_a: list[Vec3] = []
+        ring_b: list[Vec3] = []
+        for i in range(sides):
+            ang = (i + 0.5) * (2.0 * math.pi / sides)
+            off = _add(_scale(u, math.cos(ang) * radius), _scale(v, math.sin(ang) * radius))
+            ring_a.append(_add(a, off))
+            ring_b.append(_add(b, off))
+        self.add_frustum(ring_a, ring_b, mat_idx, cap_bot=True, cap_top=True, uv_scale=1.0)
+
+    def build(self) -> bytes:
+        n_pgons = len(self.tris)
+        n_verts = len(self.pts)
+        n_mats = len(MATERIALS)
+        n_vhots = len(self.vhots)
+        n_objs = 1
+        n_lights = len(self.lights)
+        n_norms = len(self.norms)
+        n_uv = len(self.uvs)
+
+        if n_pgons * 31 > 65535:
+            raise ValueError(f"Polygon byte offsets exceed uint16 ({n_pgons * 31} bytes)")
+
+        xs = [p[0] for p in self.pts]
+        ys = [p[1] for p in self.pts]
+        zs = [p[2] for p in self.pts]
+        bbox_min = (min(xs), min(ys), min(zs))
+        bbox_max = (max(xs), max(ys), max(zs))
+        radius = max(math.sqrt(_dot(p, p)) for p in self.pts)
+        max_pgon_rad = 0.0
+        for _, vs, _, _, _ in self.tris:
+            p0, p1, p2 = self.pts[vs[0]], self.pts[vs[1]], self.pts[vs[2]]
+            c = _scale(_add(_add(p0, p1), p2), 1.0 / 3.0)
+            r = max(math.sqrt(_dot(_sub(p, c), _sub(p, c))) for p in (p0, p1, p2))
+            if r > max_pgon_rad:
+                max_pgon_rad = r
+
+        # Build sections
+        subobj = bytearray(93)
+        subobj[0:8] = b"head".ljust(8, b"\x00")
+        struct.pack_into("<B", subobj, 8, 0)
+        struct.pack_into("<i", subobj, 9, -1)
+        struct.pack_into("<12h", subobj, 69, -1, -1, 0, n_vhots, 0, n_verts, 0, n_lights, 0, n_norms, 0, 1)
+
+        mats_buf = bytearray()
+        mat_aux_buf = bytearray()
+        for mname, slot, trans, illum in MATERIALS:
+            mats_buf += mname.encode("ascii").ljust(16, b"\x00")
+            mats_buf += struct.pack("<BB8x", 0, slot)
+            mat_aux_buf += struct.pack("<ff", trans, illum)
+
+        uv_buf = bytearray()
+        for u, v in self.uvs:
+            uv_buf += struct.pack("<ff", u, v)
+
+        vhot_buf = bytearray()
+        for vid, vp in self.vhots:
+            vhot_buf += struct.pack("<I3f", vid, vp[0], vp[1], vp[2])
+
+        pts_buf = bytearray()
+        for p in self.pts:
+            pts_buf += struct.pack("<3f", p[0], p[1], p[2])
+
+        lights_buf = bytearray()
+        for v_idx, pk_norm in self.lights:
+            lights_buf += struct.pack("<HHI", 0, v_idx, pk_norm)
+
+        norms_buf = bytearray()
+        for n in self.norms:
+            norms_buf += struct.pack("<3f", n[0], n[1], n[2])
+
+        pgons_buf = bytearray()
+        pgon_offsets: list[int] = []
+        for idx, (mat_idx, vs, ls, uvs, ni) in enumerate(self.tris):
+            pgon_offsets.append(len(pgons_buf))
+            n = self.norms[ni]
+            p0 = self.pts[vs[0]]
+            plane_d = -_dot(n, p0)
+            slot = MATERIALS[mat_idx][1]
+            pgons_buf += struct.pack("<hhBBHf", idx, slot, 0x1B, 3, ni, plane_d)
+            pgons_buf += struct.pack("<3H", *vs)
+            pgons_buf += struct.pack("<3H", *ls)
+            pgons_buf += struct.pack("<3H", *uvs)
+            pgons_buf += struct.pack("<B", mat_idx)
+
+        center = (
+            (bbox_min[0] + bbox_max[0]) * 0.5,
+            (bbox_min[1] + bbox_max[1]) * 0.5,
+            (bbox_min[2] + bbox_max[2]) * 0.5,
+        )
+        nodes_buf = bytearray()
+        # MD_NODE_HEADER (type=4, subobj=0, obj_num=0)
+        nodes_buf += struct.pack("<BBB", 4, 0, 0)
+        # MD_NODE_RAW (type=0, sphere center, sphere radius, count, offsets[])
+        nodes_buf += struct.pack("<B3ffH", 0, center[0], center[1], center[2], radius, n_pgons)
+        for off in pgon_offsets:
+            nodes_buf += struct.pack("<H", off)
+
+        # Compute file offsets (header is 122 bytes in LGMD v4)
+        off_objs = 122
+        off_mats = off_objs + len(subobj)
+        off_mat_aux = off_mats + len(mats_buf)
+        off_uv = off_mat_aux + len(mat_aux_buf)
+        off_vhots = off_uv + len(uv_buf)
+        off_pts = off_vhots + len(vhot_buf)
+        off_lights = off_pts + len(pts_buf)
+        off_norms = off_lights + len(lights_buf)
+        off_pgons = off_norms + len(norms_buf)
+        off_nodes = off_pgons + len(pgons_buf)
+        model_size = off_nodes + len(nodes_buf)
+
+        header = bytearray()
+        header += b"LGMD"
+        header += struct.pack("<I", 4)
+        header += self.name.encode("ascii").ljust(8, b"\x00")[:8]
+        header += struct.pack("<ff", radius, max_pgon_rad)
+        header += struct.pack("<3f", *bbox_max)
+        header += struct.pack("<3f", *bbox_min)
+        header += struct.pack("<3f", 0.0, 0.0, 0.0)
+        header += struct.pack("<HHH", n_pgons, n_verts, 0)
+        header += struct.pack("<BBBB", n_mats, 0, n_vhots, n_objs)
+        header += struct.pack(
+            "<9I",
+            off_objs,
+            off_mats,
+            off_uv,
+            off_vhots,
+            off_pts,
+            off_lights,
+            off_norms,
+            off_pgons,
+            off_nodes,
+        )
+        header += struct.pack("<IIII", model_size, 2, off_mat_aux, 8)
+        assert len(header) == 122
+
+        return bytes(
+            header
+            + subobj
+            + mats_buf
+            + mat_aux_buf
+            + uv_buf
+            + vhot_buf
+            + pts_buf
+            + lights_buf
+            + norms_buf
+            + pgons_buf
+            + nodes_buf
+        )
+
+
+def _square_ring(half: float, z: float) -> list[Vec3]:
+    return [(-half, -half, z), (half, -half, z), (half, half, z), (-half, half, z)]
+
+
+def _oct_ring(radius: float, z: float) -> list[Vec3]:
+    pts: list[Vec3] = []
+    for i in range(8):
+        ang = (i + 0.5) * (2.0 * math.pi / 8.0)
+        pts.append((math.cos(ang) * radius, math.sin(ang) * radius, z))
+    return pts
+
+
+def build_streetlamp_lantern() -> bytes:
+    """Build a Victorian four-sided streetlamp head chopped off at the neck collar."""
+    m = Lgmv4Builder("aelant")
+    m.vhots.append((1, FLAME_CENTER))
+
+    # 1. Chopped neck collar (octagonal brass socket + iron lip at base)
+    m.add_frustum(_oct_ring(0.068, -0.36), _oct_ring(0.088, -0.28), MAT_BRASS, cap_bot=True, cap_top=False)
+    m.add_frustum(_oct_ring(0.098, -0.28), _oct_ring(0.118, -0.24), MAT_IRON, cap_bot=True, cap_top=False)
+
+    # 2. Lower iron pan / sill supporting the four glass panes
+    m.add_frustum(_square_ring(0.130, -0.24), _square_ring(0.145, -0.21), MAT_IRON, cap_bot=True, cap_top=True)
+
+    # 3. Recessed four-sided tapered frosted glass panes (bright warm glow)
+    g_bot = _square_ring(0.116, -0.21)
+    g_top = _square_ring(0.172, 0.16)
+    for i in range(4):
+        j = (i + 1) % 4
+        mid = _scale(_add(_add(g_bot[i], g_bot[j]), _add(g_top[i], g_top[j])), 0.25)
+        outward = (mid[0], mid[1], 0.0)
+        m.add_quad(g_bot[i], g_bot[j], g_top[j], g_top[i], MAT_GLASS, outward, uv_scale=1.0)
+
+    # 4. Inner flame diamond visible inside the lantern
+    fcx, fcy, fcz = FLAME_CENTER
+    fl_mid = [(fcx - 0.042, fcy, fcz), (fcx, fcy - 0.042, fcz), (fcx + 0.042, fcy, fcz), (fcx, fcy + 0.042, fcz)]
+    fl_bot = (fcx, fcy, fcz - 0.060)
+    fl_top = (fcx, fcy, fcz + 0.095)
+    for i in range(4):
+        j = (i + 1) % 4
+        m.add_tri(fl_bot, fl_mid[j], fl_mid[i], (0.5, 1.0), (0.0, 0.5), (1.0, 0.5), MAT_FLAME, _sub(_add(fl_mid[i], fl_mid[j]), _scale(FLAME_CENTER, 2.0)))
+        m.add_tri(fl_top, fl_mid[i], fl_mid[j], (0.5, 0.0), (1.0, 0.5), (0.0, 0.5), MAT_FLAME, _sub(_add(fl_mid[i], fl_mid[j]), _scale(FLAME_CENTER, 2.0)))
+
+    # 5. Four solid wrought-iron corner struts flaring outward like a classic streetlamp head
+    s_bot = _square_ring(0.128, -0.21)
+    s_top = _square_ring(0.184, 0.16)
+    for i in range(4):
+        m.add_prism_between(s_bot[i], s_top[i], radius=0.017, mat_idx=MAT_IRON, sides=4)
+
+    # 6. Top iron rim cornice / eave overhang
+    m.add_frustum(_square_ring(0.185, 0.16), _square_ring(0.212, 0.195), MAT_IRON, cap_bot=True, cap_top=True)
+
+    # 7. Stepped Victorian pyramid hood
+    m.add_frustum(_square_ring(0.205, 0.195), _square_ring(0.125, 0.285), MAT_IRON, cap_bot=False, cap_top=True)
+    m.add_frustum(_square_ring(0.130, 0.285), _square_ring(0.068, 0.345), MAT_BRASS, cap_bot=False, cap_top=True)
+
+    # 8. Vent chimney & brass finial cap
+    m.add_frustum(_oct_ring(0.056, 0.345), _oct_ring(0.064, 0.395), MAT_IRON, cap_bot=False, cap_top=True)
+    m.add_frustum(_oct_ring(0.078, 0.395), _oct_ring(0.022, 0.430), MAT_BRASS, cap_bot=True, cap_top=True)
+
+    # 9. Small iron carry ring / bail at the apex
+    ring_pts = [
+        (0.0, -0.042, 0.430),
+        (0.0, -0.048, 0.468),
+        (0.0, 0.0, 0.490),
+        (0.0, 0.048, 0.468),
+        (0.0, 0.042, 0.430),
+    ]
+    for i in range(len(ring_pts) - 1):
+        m.add_prism_between(ring_pts[i], ring_pts[i + 1], radius=0.011, mat_idx=MAT_BRASS, sides=4)
+
+    return m.build()
+
+
+def write_materials() -> None:
+    self_lit_mtl = (
+        "render_material_only 1\n"
+        "render_pass\n"
+        "{\n"
+        "   texture $TEXTURE\n"
+        "   shaded 0\n"
+        "}\n"
+    )
+    TXT16_DIR.mkdir(parents=True, exist_ok=True)
+    TXT_DIR.mkdir(parents=True, exist_ok=True)
+    for stem in ("aelant_gl", "aelant_fl"):
+        (TXT16_DIR / f"{stem}.mtl").write_text(self_lit_mtl, encoding="utf-8")
+
+
+def main() -> None:
+    OBJ_DIR.mkdir(parents=True, exist_ok=True)
+    textures = {
+        "aelant_ir.png": make_iron_texture(64),
+        "aelant_br.png": make_brass_texture(64),
+        "aelant_gl.png": make_glass_texture(64),
+        "aelant_fl.png": make_flame_texture(64),
+    }
+    for fname, rgba in textures.items():
+        write_png_rgba(TXT16_DIR / fname, 64, 64, rgba)
+        write_png_rgba(TXT_DIR / fname, 64, 64, rgba)
+    write_materials()
+    model_bytes = build_streetlamp_lantern()
+    out_path = OBJ_DIR / "aelant.bin"
+    out_path.write_bytes(model_bytes)
+    print(f"Built {out_path} ({len(model_bytes)} bytes) and {len(textures)} textures.")
+
+
+if __name__ == "__main__":
+    main()

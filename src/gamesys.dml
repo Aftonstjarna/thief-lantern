@@ -1,0 +1,39 @@
+DML1
+#script "Squirrel"
+
+CreateArch "Object" "AE_LanternItem"
+{
+	+ObjProp "GameName" = name_ae_lantern: "Lantern"
+	+ObjProp "ModelName" = aelant
+	+ObjProp "InvRendType"
+	{
+		"Type" "Alternate Model"
+		"Resource" "aelant"
+	}
+	+ObjProp "InvType" = Weapon
+	+ObjProp "NoDrop" = TRUE
+	+ObjProp "InvCycleOrder" = "2.5"
+	+ObjProp "WpnExposure" = 0
+	+ObjProp "SwingExpose" = 0
+	+ObjProp "FrobInfo"
+	{
+		"World Action" "Move"
+		"Inv Action" "Script, FocusScript"
+	}
+	+ObjProp "Scripts"
+	{
+		"Script 0" "AELanternItem"
+		"Don't Inherit" FALSE
+	}
+}
+
+CreateArch "MetaProperty" "M-AE_LanternPlayer"
+{
+	+ObjProp "Scripts"
+	{
+		"Script 0" "AELanternPlayer"
+		"Don't Inherit" FALSE
+	}
+}
+
++MetaProp "Avatar" "M-AE_LanternPlayer"

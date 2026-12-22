@@ -1,0 +1,5 @@
+dist/
+README.txt
+__pycache__/
+*.pyc
+images/extracted/
