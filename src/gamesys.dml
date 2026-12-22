@@ -32,6 +32,7 @@ CreateArch "Object" "AE_LanternArm"
 	{
 		"Type" "PlayerArm"
 	}
+	+ObjProp "NonPhysCreature" = TRUE
 	+ObjProp "RenderType" = Normal
 	+ObjProp "HasRefs" = TRUE
 	+ObjProp "PhysType"

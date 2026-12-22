@@ -85,6 +85,7 @@ g_AELantern <- {
 	carried = 0,
 	viewObj = 0,
 	viewModelName = "",
+	viewHasRefs = -1,
 	armObj = 0,
 	attachLink = 0,
 	armAttached = false,
@@ -258,6 +259,7 @@ function AEL_HideViewModel() {
 		AEL_DestroyObj(g_AELantern.viewObj);
 		g_AELantern.viewObj = 0;
 		g_AELantern.viewModelName = "";
+		g_AELantern.viewHasRefs = -1;
 	}
 }
 
@@ -410,6 +412,15 @@ function AEL_SetRaised(wanted, now) {
 	}
 }
 
+function AEL_ArmPitch(rawPitch) {
+	local p = rawPitch;
+	if (p > 180.0) p -= 360.0;
+	if (p < -180.0) p += 360.0;
+	p *= 0.75;
+	if (p < 0.0) p += 360.0;
+	return p;
+}
+
 function AEL_EnsureArm(eye, camAng, now) {
 	if (g_AELantern.armObj > 0 && Object.Exists(g_AELantern.armObj))
 		return true;
@@ -420,7 +431,7 @@ function AEL_EnsureArm(eye, camAng, now) {
 	try {
 		Object.SetTransience(o, true);
 		Object.SetName(o, AEL_ARM_NAME);
-		Object.Teleport(o, eye, vector(0.0, camAng.y * 0.75, camAng.z));
+		Object.Teleport(o, eye, vector(0.0, AEL_ArmPitch(camAng.y), camAng.z));
 		local ctype = -1;
 		try { ctype = Property.Get(o, "Creature", "Type"); } catch (e) {}
 		if (ctype != 1) {
@@ -443,6 +454,7 @@ function AEL_EnsureArm(eye, camAng, now) {
 		g_AELantern.armRelightUntil = -1;
 		AEL_PlayArmMotion("d99bbegn", now);
 		g_AELantern.armNextIdleAt = now + AEL_DRAW_MOT_MS;
+		print("[AELantern] Spawned arm=" + o + " puppet=" + Property.Possessed(o, "Puppet") + " mot=" + g_AELantern.armMotion + "\n");
 		return true;
 	} catch (e) {
 		AEL_DestroyObj(o);
@@ -455,6 +467,12 @@ function AEL_EnsureAttachment() {
 	if (g_AELantern.armObj <= 0 || g_AELantern.viewObj <= 0 ||
 		!Object.Exists(g_AELantern.armObj) || !Object.Exists(g_AELantern.viewObj))
 		return false;
+	if (g_AELantern.viewHasRefs != 0) {
+		try {
+			Property.Set(g_AELantern.viewObj, "HasRefs", "", 0);
+			g_AELantern.viewHasRefs = 0;
+		} catch (e) {}
+	}
 	if (g_AELantern.armAttached) {
 		try {
 			if (Link.GetOne("CreatureAttachment", g_AELantern.armObj, g_AELantern.viewObj))
@@ -471,6 +489,7 @@ function AEL_EnsureAttachment() {
 		try { LinkTools.LinkSetData(l, "Is Weapon?", 0); } catch (e) {}
 		g_AELantern.attachLink = l;
 		g_AELantern.armAttached = true;
+		print("[AELantern] Attached view=" + g_AELantern.viewObj + " to arm=" + g_AELantern.armObj + " joint=" + AEL_ATTACH_JOINT + " rot=" + AEL_ATTACH_ROT_MODE + "\n");
 		return true;
 	} catch (e) {
 		g_AELantern.lastError = "att:" + e;
@@ -481,12 +500,19 @@ function AEL_EnsureAttachment() {
 function AEL_EnsureViewModel(eye, useArm) {
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local wantedModel = useArm ? preset[1] : preset[0];
+	local wantedRefs = useArm ? 0 : 1;
 	local scaleVal = preset[2];
 	if (g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
 		if (g_AELantern.viewModelName != wantedModel) {
 			try { Property.Set(g_AELantern.viewObj, "ModelName", "", wantedModel); } catch (e) {}
 			try { Property.Set(g_AELantern.viewObj, "Scale", "", vector(scaleVal, scaleVal, scaleVal)); } catch (e) {}
 			g_AELantern.viewModelName = wantedModel;
+		}
+		if (g_AELantern.viewHasRefs != wantedRefs) {
+			try {
+				Property.Set(g_AELantern.viewObj, "HasRefs", "", wantedRefs);
+				g_AELantern.viewHasRefs = wantedRefs;
+			} catch (e) {}
 		}
 		return true;
 	}
@@ -497,15 +523,15 @@ function AEL_EnsureViewModel(eye, useArm) {
 		Object.SetName(o, AEL_VIEW_NAME);
 		Property.Set(o, "ModelName", "", wantedModel);
 		Property.Set(o, "RenderType", "", 0);
-		Property.Set(o, "HasRefs", "", 1);
+		Property.Set(o, "HasRefs", "", wantedRefs);
 		Property.Set(o, "Scale", "", vector(scaleVal, scaleVal, scaleVal));
-		Property.Set(o, "PhysType", "Type", 0);
 		Property.Set(o, "SelfLit", "", 120);
 		Property.Set(o, "SelfLitRad", "", 0.0);
 		Object.Teleport(o, eye, vector(0.0, 0.0, Camera.GetFacing().z));
 		Object.EndCreate(o);
 		g_AELantern.viewObj = o;
 		g_AELantern.viewModelName = wantedModel;
+		g_AELantern.viewHasRefs = wantedRefs;
 		return true;
 	} catch (e) {
 		AEL_DestroyObj(o);
@@ -587,7 +613,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		if (AEL_EnsureArm(eye, camAng, now) && AEL_EnsureViewModel(eye, true) && AEL_EnsureAttachment()) {
 			usingArm = true;
 			local armDropZ = (1.0 - height) * -0.85;
-			local armLocal = vector(0.18, -0.18 + swayY * 0.5, 0.30 + armDropZ + swayZ * 0.5);
+			local armLocal = vector(0.25, -0.20 + swayY * 0.5, -0.15 + armDropZ + swayZ * 0.5);
 			local armPos = Camera.CameraToWorld(armLocal);
 			local aDelta = armPos - eye;
 			local aDist = sqrt(aDelta.Dot(aDelta));
@@ -599,7 +625,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 					armPos = eye + aDir * aKeep;
 				}
 			}
-			Object.Teleport(g_AELantern.armObj, armPos, vector(0.0, camAng.y * 0.75, camAng.z));
+			Object.Teleport(g_AELantern.armObj, armPos, vector(0.0, AEL_ArmPitch(camAng.y), camAng.z));
 			if (g_AELantern.raised && now >= g_AELantern.armNextIdleAt && now >= g_AELantern.armRelightUntil) {
 				AEL_PlayArmMotion("d99brelx", now);
 				g_AELantern.armNextIdleAt = now + AEL_IDLE_LOOP_MS;
@@ -1303,6 +1329,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.carried = 0;
 				g_AELantern.viewObj = 0;
 				g_AELantern.viewModelName = "";
+				g_AELantern.viewHasRefs = -1;
 				g_AELantern.armObj = 0;
 				g_AELantern.attachLink = 0;
 				g_AELantern.armAttached = false;
