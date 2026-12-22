@@ -36,6 +36,13 @@ if mcm_registry and mcm_registry.register then
                 desc = "Render the 3D lantern model in front of the camera while lit."
             },
             {
+                type = "bool",
+                var = "ae_lantern_arm",
+                label = "Show Hand & Arm",
+                default = 1,
+                desc = "Show Garrett's hand holding the lantern strap using blackjack arm animations when no weapon is drawn."
+            },
+            {
                 type = "enum",
                 var = "ae_lantern_model",
                 label = "Lantern Model",

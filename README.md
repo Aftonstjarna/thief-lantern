@@ -10,7 +10,8 @@ Works identically on **Steam**, **GOG**, and **Linux / Steam Deck** — no Windo
 
 ## Features
 
-- **Custom streetlamp-head 3D lantern (`aelant.bin`)**: Original procedural four-sided iron-and-brass streetlamp head with warm leaded glass panes and inner flame. Switchable in MCM to retail `lantern`, `roblant`, or `hlamp` models.
+- **Custom streetlamp-head 3D lantern (`aelant.bin` / `aelanth.bin`)**: Original procedural four-sided iron-and-brass streetlamp head with warm leaded glass panes, inner flame, and a stitched leather-and-brass hanging strap. Switchable in MCM to retail `lantern`, `roblant`, or `hlamp` models.
+- **Animated hand holding the strap**: Reuses Garrett's native HD hand and arm (`armbh`) with the blackjack draw, idle, relight, and stow animations (`d99bbegn`, `d99brelx`, `GBMID`, `d99bdown`). The lantern strap anchors to Garrett's hand so gravity keeps the lantern hanging vertically, and automatically shifts cleanly to the left without the arm whenever a weapon is drawn.
 - **Native dynamic lighting**: Camera-tracked light emitter with wall-clearance clipping, close-wall hotspot dampening, smooth draw/stow fade, and subtle open-flame flicker.
 - **Stealth visibility scaling**: Holding the lit lantern illuminates your light gem and makes guards spot you easily. Stowing it immediately restores normal stealth sampling.
 - **Underwater auto-dousing**: Going underwater extinguishes and stows the lantern with a sizzle sound.
@@ -27,6 +28,7 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 | **Controls** | Toggle Lantern (KBM / Gamepad) | Unbound | Draw or stow the lantern (`set ae_lantern_toggle 1`). |
 | **Appearance** | Enable Lantern | On | Enable or disable the portable lantern item. |
 | **Appearance** | Show Held Lantern | On | Render the 3D lantern model in front of the camera while lit. |
+| **Appearance** | Show Hand & Arm | On | Show Garrett's hand holding the lantern strap with blackjack arm animations when no weapon is drawn. |
 | **Appearance** | Lantern Model | Streetlamp Head | `Streetlamp Head`, `Classic Lantern`, `Iron Lantern`, or `Hanging Lamp`. |
 | **Appearance** | Light Color Preset | Warm Gold | `Warm Gold`, `Neutral White`, `Cool Moonlight`, `Gaslight Green`, or `Custom`. |
 | **Appearance** | Custom Hue (%) | 8% | Hue used when Color Preset is `Custom`. |
@@ -54,7 +56,6 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 ## Limitations (Beta)
 
 - Uses native Dark Engine `SelfLit` dynamic lighting rather than custom shader overrides, so real-time screen-space lantern shadows are not included in this release.
-- Relighting uses a forward lunge animation on the held lantern rather than a custom rigged hand animation.
 
 ## Advanced Install
 
@@ -80,7 +81,8 @@ Outputs `dist/ae_lantern.kpf` (`ZIP_STORED`) and `dist/ae_lantern-<version>.zip`
 ### `0.1.0-beta.1` *(implemented, pending human playtesting)*
 
 - Initial clean-room release packaged as a standalone `.kpf` archive (`mods/ae_lantern.kpf`) with no installer, no native DLL, and no `base.kpf` modifications.
-- Added procedural Victorian streetlamp-head lantern model (`aelant.bin`) with iron, brass, glowing leaded glass, and flame textures.
+- Added procedural Victorian streetlamp-head lantern models (`aelant.bin` and grip-anchored `aelanth.bin`) with iron, brass, glowing leaded glass, flame, and stitched leather hanging strap textures.
+- Added Garrett's native bare hand and arm (`armbh`) driven by blackjack draw/idle/relight/stow animations with the lantern strap anchored to the hand (plus a **Show Hand & Arm** MCM toggle; shifts to the left standalone when a weapon is drawn).
 - Added dynamic `SelfLit` lighting with wall-clearance clipping, close-wall dampening, draw/stow fade, and optional flicker.
 - Added stealth light-gem visibility scaling, underwater auto-dousing, and torch/hearth/decorative-candle relighting.
 - Added MCM page for keybinds, model selection, color presets/custom hue & saturation, brightness, range, and gameplay toggles.

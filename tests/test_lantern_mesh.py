@@ -10,7 +10,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OBJ_DIR = REPO_ROOT / "src" / "obj"
 MODEL_PATH = OBJ_DIR / "aelant.bin"
-TEXTURE_NAMES = ("aelant_ir.png", "aelant_br.png", "aelant_gl.png", "aelant_fl.png")
+HELD_MODEL_PATH = OBJ_DIR / "aelanth.bin"
+TEXTURE_NAMES = ("aelant_ir.png", "aelant_br.png", "aelant_gl.png", "aelant_fl.png", "aelant_st.png")
 
 
 class TestLanternMesh(unittest.TestCase):
@@ -32,15 +33,15 @@ class TestLanternMesh(unittest.TestCase):
             text = mtl.read_text(encoding="utf-8")
             self.assertIn("shaded 0", text)
 
-    def test_lgmd_v4_structure_and_integrity(self) -> None:
-        self.assertTrue(MODEL_PATH.is_file(), f"Missing {MODEL_PATH}")
-        b = MODEL_PATH.read_bytes()
+    def _verify_lgmd_v4(self, path: Path, max_radius: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        self.assertTrue(path.is_file(), f"Missing {path}")
+        b = path.read_bytes()
         self.assertEqual(b[:4], b"LGMD")
         ver = struct.unpack_from("<I", b, 4)[0]
         self.assertEqual(ver, 4)
 
         radius, max_pgon_rad = struct.unpack_from("<ff", b, 16)
-        self.assertTrue(math.isfinite(radius) and 0.3 < radius < 1.0)
+        self.assertTrue(math.isfinite(radius) and 0.3 < radius < max_radius)
         self.assertTrue(math.isfinite(max_pgon_rad) and max_pgon_rad > 0.0)
 
         bbox_max = struct.unpack_from("<3f", b, 24)
@@ -50,7 +51,7 @@ class TestLanternMesh(unittest.TestCase):
 
         n_pgons, n_verts, n_parms = struct.unpack_from("<HHH", b, 60)
         n_mats, n_calls, n_vhots, n_objs = struct.unpack_from("<BBBB", b, 66)
-        self.assertEqual((n_parms, n_mats, n_calls, n_vhots, n_objs), (0, 4, 0, 1, 1))
+        self.assertEqual((n_parms, n_mats, n_calls, n_vhots, n_objs), (0, 5, 0, 1, 1))
         self.assertGreater(n_pgons, 100)
         self.assertGreater(n_verts, 60)
 
@@ -93,7 +94,7 @@ class TestLanternMesh(unittest.TestCase):
             expected_offsets.append(pos - off_pgons)
             idx, slot, ptype, nv, ni, plane_d = struct.unpack_from("<hhBBHf", b, pos)
             self.assertEqual(idx, i)
-            self.assertIn(slot, (1, 2, 3, 4))
+            self.assertIn(slot, (1, 2, 3, 4, 5))
             self.assertEqual((ptype, nv), (0x1B, 3))
             self.assertLess(ni, n_norms)
             vs = struct.unpack_from("<3H", b, pos + 12)
@@ -131,6 +132,14 @@ class TestLanternMesh(unittest.TestCase):
         node_offs = list(struct.unpack_from(f"<{node_cnt}H", b, off_nodes + 3 + 19))
         self.assertEqual(node_offs, expected_offsets)
         self.assertEqual(off_nodes + 3 + 19 + node_cnt * 2, len(b))
+        return bbox_min, bbox_max
+
+    def test_lgmd_v4_structure_and_integrity(self) -> None:
+        self._verify_lgmd_v4(MODEL_PATH, max_radius=1.0)
+        held_min, held_max = self._verify_lgmd_v4(HELD_MODEL_PATH, max_radius=1.4)
+        # Grip-anchored held mesh must straddle Z=0 at the strap loop and hang below it
+        self.assertGreaterEqual(held_max[2], 0.0)
+        self.assertLess(held_min[2], -0.9)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,28 @@ CreateArch "Object" "AE_LanternItem"
 	}
 }
 
+CreateArch "Object" "AE_LanternArm"
+{
+	+ObjProp "ModelName" = armbh
+	+ObjProp "Creature" = PlayerArm
+	+ObjProp "RenderType" = Normal
+	+ObjProp "HasRefs" = TRUE
+	+ObjProp "PhysType"
+	{
+		"Type" "None"
+	}
+	+ObjProp "CretPose"
+	{
+		"Type" "Motion Name"
+		"Motion" "d99brelx"
+		"Frac" 0.5
+		"Model scale" 1.0
+		"Ballistic" FALSE
+	}
+	+ObjProp "SelfLit" = 28
+	+ObjProp "SelfLitRad" = 0.0
+}
+
 CreateArch "MetaProperty" "M-AE_LanternPlayer"
 {
 	+ObjProp "Scripts"

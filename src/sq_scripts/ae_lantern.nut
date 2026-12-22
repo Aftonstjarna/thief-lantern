@@ -22,14 +22,21 @@ const AEL_ITEM_ARCH = "AE_LanternItem";
 const AEL_META_PLAYER = "M-AE_LanternPlayer";
 const AEL_LIGHT_NAME = "AE_LanternLight";
 const AEL_VIEW_NAME = "AE_LanternView";
+const AEL_ARM_ARCH = "AE_LanternArm";
+const AEL_ARM_NAME = "AE_LanternArmObj";
 const AEL_WICK_PREFIX = "AE_LantWick_";
+const AEL_ATTACH_JOINT = 12;          // Right Fingers -> PlayerArm joint 4
+const AEL_ATTACH_ROT_MODE = 2;        // Never Use Joint Rotation (gravity keeps lantern vertical)
+const AEL_IDLE_LOOP_MS = 3300;        // d99brelx = 112 frames @ 30fps (3733 ms)
+const AEL_DRAW_MOT_MS = 520;          // d99bbegn / d99bdown = 18 frames @ 30fps (600 ms)
+const AEL_RELIGHT_MOT_MS = 380;       // GBMID = 11 frames @ 30fps (367 ms)
 
-// Handheld model presets: [modelName, uniformScale, flameOffsetZ]
+// Handheld model presets: [standaloneModel, heldAttachedModel, uniformScale, standaloneFlameZ, attachedFlameZ]
 g_AEL_Models <- [
-	["aelant",  0.55, -0.011],
-	["lantern", 0.50,  0.00],
-	["roblant", 0.45,  0.02],
-	["hlamp",   0.38, -0.04]
+	["aelant",  "aelanth", 0.52, -0.011, -0.416],
+	["lantern", "lantern", 0.48,  0.00,  -0.05],
+	["roblant", "roblant", 0.44,  0.02,  -0.04],
+	["hlamp",   "hlamp",   0.36, -0.04,  -0.06]
 ];
 
 // Color presets: [hue, saturation]
@@ -61,6 +68,7 @@ g_AELantern <- {
 	// Live config
 	cfgEnabled = true,
 	cfgViewModel = true,
+	cfgArm = true,
 	cfgModelIdx = 0,
 	cfgColorIdx = 0,
 	cfgHue = 8.0,
@@ -77,6 +85,13 @@ g_AELantern <- {
 	carried = 0,
 	viewObj = 0,
 	viewModelName = "",
+	armObj = 0,
+	attachLink = 0,
+	armAttached = false,
+	armMotion = "",
+	armNextIdleAt = -1,
+	armRelightUntil = -1,
+	armStowUntil = -1,
 	lightObj = 0,
 	raised = false,
 	carryingJunk = false,
@@ -156,6 +171,7 @@ function AEL_PollConfig(now) {
 	g_AELantern.lastCfgPoll = now;
 	g_AELantern.cfgEnabled = AEL_GetCfgInt("ae_lantern_enabled", 1) != 0;
 	g_AELantern.cfgViewModel = AEL_GetCfgInt("ae_lantern_viewmodel", 1) != 0;
+	g_AELantern.cfgArm = AEL_GetCfgInt("ae_lantern_arm", 1) != 0;
 	g_AELantern.cfgModelIdx = AEL_Clamp(AEL_GetCfgInt("ae_lantern_model", 0), 0, g_AEL_Models.len() - 1).tointeger();
 	g_AELantern.cfgColorIdx = AEL_Clamp(AEL_GetCfgInt("ae_lantern_color", 0), 0, 4).tointeger();
 	g_AELantern.cfgHue = AEL_Clamp(AEL_GetCfgFloat("ae_lantern_hue", 8.0), 0.0, 100.0);
@@ -200,13 +216,42 @@ function AEL_DestroyObj(rawId) {
 }
 
 function AEL_CleanupOrphans() {
-	foreach (nm in [AEL_LIGHT_NAME, AEL_VIEW_NAME]) {
+	foreach (nm in [AEL_LIGHT_NAME, AEL_VIEW_NAME, AEL_ARM_NAME]) {
 		local o = AEL_ObjId(Object.Named(nm));
 		if (o > 0) AEL_DestroyObj(o);
 	}
 }
 
+function AEL_PlayArmMotion(clip, now) {
+	if (g_AELantern.armObj <= 0 || !Object.Exists(g_AELantern.armObj))
+		return false;
+	try {
+		Puppet.PlayMotion(g_AELantern.armObj, clip);
+		g_AELantern.armMotion = clip;
+		return true;
+	} catch (e) {
+		g_AELantern.lastError = "mot:" + e;
+		return false;
+	}
+}
+
+function AEL_DetachAndHideArm() {
+	if (g_AELantern.attachLink != 0) {
+		try { Link.Destroy(g_AELantern.attachLink); } catch (e) {}
+		g_AELantern.attachLink = 0;
+	}
+	if (g_AELantern.armObj > 0) {
+		AEL_DestroyObj(g_AELantern.armObj);
+		g_AELantern.armObj = 0;
+	}
+	g_AELantern.armAttached = false;
+	g_AELantern.armMotion = "";
+	g_AELantern.armNextIdleAt = -1;
+	g_AELantern.armRelightUntil = -1;
+}
+
 function AEL_HideViewModel() {
+	AEL_DetachAndHideArm();
 	if (g_AELantern.viewObj > 0) {
 		AEL_DestroyObj(g_AELantern.viewObj);
 		g_AELantern.viewObj = 0;
@@ -352,13 +397,78 @@ function AEL_SetRaised(wanted, now) {
 	g_AELantern.poseFrom = g_AELantern.poseHeight;
 	g_AELantern.poseAt = now;
 	g_AELantern.raised = wanted;
-	if (!wanted) g_AELantern.lungeAt = -1;
+	if (!wanted) {
+		g_AELantern.lungeAt = -1;
+		if (g_AELantern.armObj > 0 && Object.Exists(g_AELantern.armObj)) {
+			AEL_PlayArmMotion("d99bdown", now);
+			g_AELantern.armStowUntil = now + AEL_DRAW_MOT_MS;
+		}
+	} else {
+		g_AELantern.armStowUntil = -1;
+	}
 }
 
-function AEL_EnsureViewModel(eye) {
+function AEL_EnsureArm(eye, camAng, now) {
+	if (g_AELantern.armObj > 0 && Object.Exists(g_AELantern.armObj))
+		return true;
+	local arch = AEL_ObjId(Object.Named(AEL_ARM_ARCH));
+	if (arch >= 0) return false;
+	local o = AEL_ObjId(Object.BeginCreate(arch));
+	if (o <= 0) return false;
+	try {
+		Object.SetTransience(o, true);
+		Object.SetName(o, AEL_ARM_NAME);
+		Object.Teleport(o, eye, vector(0.0, camAng.y * 0.75, camAng.z));
+		Object.EndCreate(o);
+		try {
+			if (!Property.Possessed(o, "Puppet"))
+				Property.Add(o, "Puppet");
+		} catch (e) {}
+		g_AELantern.armObj = o;
+		g_AELantern.armAttached = false;
+		g_AELantern.attachLink = 0;
+		g_AELantern.armRelightUntil = -1;
+		AEL_PlayArmMotion("d99bbegn", now);
+		g_AELantern.armNextIdleAt = now + AEL_DRAW_MOT_MS;
+		return true;
+	} catch (e) {
+		AEL_DestroyObj(o);
+		g_AELantern.lastError = "arm:" + e;
+		return false;
+	}
+}
+
+function AEL_EnsureAttachment() {
+	if (g_AELantern.armObj <= 0 || g_AELantern.viewObj <= 0 ||
+		!Object.Exists(g_AELantern.armObj) || !Object.Exists(g_AELantern.viewObj))
+		return false;
+	if (g_AELantern.armAttached) {
+		try {
+			if (Link.GetOne("CreatureAttachment", g_AELantern.armObj, g_AELantern.viewObj))
+				return true;
+		} catch (e) {}
+		g_AELantern.armAttached = false;
+		g_AELantern.attachLink = 0;
+	}
+	try {
+		local l = Link.Create("CreatureAttachment", g_AELantern.armObj, g_AELantern.viewObj);
+		if (!l) return false;
+		try { LinkTools.LinkSetData(l, "Joint", AEL_ATTACH_JOINT); } catch (e) {}
+		try { LinkTools.LinkSetData(l, "Rot Mode", AEL_ATTACH_ROT_MODE); } catch (e) {}
+		try { LinkTools.LinkSetData(l, "Is Weapon?", 0); } catch (e) {}
+		g_AELantern.attachLink = l;
+		g_AELantern.armAttached = true;
+		return true;
+	} catch (e) {
+		g_AELantern.lastError = "att:" + e;
+		return false;
+	}
+}
+
+function AEL_EnsureViewModel(eye, useArm) {
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
-	local wantedModel = preset[0];
-	local scaleVal = preset[1];
+	local wantedModel = useArm ? preset[1] : preset[0];
+	local scaleVal = preset[2];
 	if (g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
 		if (g_AELantern.viewModelName != wantedModel) {
 			try { Property.Set(g_AELantern.viewObj, "ModelName", "", wantedModel); } catch (e) {}
@@ -442,8 +552,10 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		}
 	}
 
+	local weaponDrawn = AEL_ObjId(DarkUI.InvWeapon()) > 0;
+	local sideY = weaponDrawn ? 0.58 : -0.58;
 	local dropZ = (1.0 - height) * -0.95;
-	local targetLocal = vector(1.22 + lungeX, -0.58 + swayY, -0.44 + dropZ + swayZ + lungeZ);
+	local targetLocal = vector(1.22 + lungeX, sideY + swayY, -0.44 + dropZ + swayZ + lungeZ);
 	local worldPos = Camera.CameraToWorld(targetLocal);
 	local delta = worldPos - eye;
 	local dist = sqrt(delta.Dot(delta));
@@ -455,15 +567,46 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 	}
 
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
-	local flameOffZ = preset[2];
+	local usingArm = false;
+	local wantArm = g_AELantern.cfgViewModel && g_AELantern.cfgArm && !weaponDrawn && height > 0.04;
 
-	if (g_AELantern.cfgViewModel && height > 0.04) {
-		if (AEL_EnsureViewModel(eye)) {
-			// Keep the lantern hanging vertically by using heading only
-			Object.Teleport(g_AELantern.viewObj, worldPos, vector(0.0, 0.0, camAng.z));
+	if (wantArm) {
+		if (AEL_EnsureArm(eye, camAng, now) && AEL_EnsureViewModel(eye, true) && AEL_EnsureAttachment()) {
+			usingArm = true;
+			local armDropZ = (1.0 - height) * -0.85;
+			local armLocal = vector(0.18, -0.18 + swayY * 0.5, 0.30 + armDropZ + swayZ * 0.5);
+			local armPos = Camera.CameraToWorld(armLocal);
+			local aDelta = armPos - eye;
+			local aDist = sqrt(aDelta.Dot(aDelta));
+			if (aDist > 0.0001) {
+				local aDir = aDelta * (1.0 / aDist);
+				local aClear = AEL_ClearDistance(player, eye, aDir, aDist);
+				if (aClear < aDist) {
+					local aKeep = aClear > 0.14 ? aClear - 0.10 : 0.04;
+					armPos = eye + aDir * aKeep;
+				}
+			}
+			Object.Teleport(g_AELantern.armObj, armPos, vector(0.0, camAng.y * 0.75, camAng.z));
+			if (g_AELantern.raised && now >= g_AELantern.armNextIdleAt && now >= g_AELantern.armRelightUntil) {
+				AEL_PlayArmMotion("d99brelx", now);
+				g_AELantern.armNextIdleAt = now + AEL_IDLE_LOOP_MS;
+			}
+		} else {
+			AEL_DetachAndHideArm();
 		}
 	} else {
-		AEL_HideViewModel();
+		AEL_DetachAndHideArm();
+	}
+
+	if (!usingArm) {
+		if (g_AELantern.cfgViewModel && height > 0.04) {
+			if (AEL_EnsureViewModel(eye, false)) {
+				// Keep the lantern hanging vertically by using heading only
+				Object.Teleport(g_AELantern.viewObj, worldPos, vector(0.0, 0.0, camAng.z));
+			}
+		} else {
+			AEL_HideViewModel();
+		}
 	}
 
 	if (height <= 0.08) {
@@ -474,7 +617,27 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 	if (!AEL_EnsureLight(eye))
 		return false;
 
-	local flamePos = worldPos + vector(0.0, 0.0, flameOffZ);
+	local flamePos = worldPos + vector(0.0, 0.0, preset[3]);
+	if (usingArm && g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
+		try {
+			local vpos = Object.Position(g_AELantern.viewObj);
+			local vd = vpos - eye;
+			if (vd.Dot(vd) < 25.0) {
+				local cand = vpos + vector(0.0, 0.0, preset[4]);
+				local fd = cand - eye;
+				local fLen = sqrt(fd.Dot(fd));
+				if (fLen > 0.0001) {
+					local fDir = fd * (1.0 / fLen);
+					local fClear = AEL_ClearDistance(player, eye, fDir, fLen);
+					if (fClear < fLen) {
+						local fKeep = fClear > 0.16 ? fClear - 0.12 : 0.04;
+						cand = eye + fDir * fKeep;
+					}
+				}
+				flamePos = cand;
+			}
+		} catch (e) {}
+	}
 	Object.Teleport(g_AELantern.lightObj, flamePos, vector(0.0, 0.0, 0.0));
 
 	local col = AEL_CurrentColor();
@@ -889,6 +1052,11 @@ function AEL_TryRelight(player, now) {
 
 	if (bestId <= 0) return false;
 	g_AELantern.lungeAt = now;
+	if (g_AELantern.armObj > 0 && g_AELantern.armAttached) {
+		AEL_PlayArmMotion("GBMID", now);
+		g_AELantern.armRelightUntil = now + AEL_RELIGHT_MOT_MS;
+		g_AELantern.armNextIdleAt = now + AEL_RELIGHT_MOT_MS;
+	}
 
 	if (!Property.Possessed(bestId, "AnimLight")) {
 		return AEL_AddCandleFlame(bestId);
@@ -1122,6 +1290,13 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.carried = 0;
 				g_AELantern.viewObj = 0;
 				g_AELantern.viewModelName = "";
+				g_AELantern.armObj = 0;
+				g_AELantern.attachLink = 0;
+				g_AELantern.armAttached = false;
+				g_AELantern.armMotion = "";
+				g_AELantern.armNextIdleAt = -1;
+				g_AELantern.armRelightUntil = -1;
+				g_AELantern.armStowUntil = -1;
 				g_AELantern.lightObj = 0;
 				g_AELantern.raised = false;
 				g_AELantern.poseHeight = 0.0;
@@ -1156,6 +1331,9 @@ class AELanternOverlay extends IDarkOverlayHandler {
 					+ " item=" + g_AELantern.carried
 					+ " sel=" + curItem
 					+ " raised=" + (g_AELantern.raised ? "1" : "0")
+					+ " arm=" + g_AELantern.armObj
+					+ " att=" + (g_AELantern.armAttached ? "1" : "0")
+					+ " mot=" + g_AELantern.armMotion
 					+ " mdl=" + mdlName
 					+ " pwr=" + g_AELantern.lastPower;
 				if (g_AELantern.lastError != "")

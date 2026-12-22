@@ -3,8 +3,9 @@
 
 Zero external dependencies (Python stdlib only). Outputs:
   - src/obj/aelant.bin
-  - src/obj/txt16/aelant_{ir,br,gl,fl}.png
-  - src/obj/txt/aelant_{ir,br,gl,fl}.png
+  - src/obj/aelanth.bin
+  - src/obj/txt16/aelant_{ir,br,gl,fl,st}.png
+  - src/obj/txt/aelant_{ir,br,gl,fl,st}.png
   - src/obj/txt16/aelant_{gl,fl}.mtl
 """
 
@@ -24,15 +25,18 @@ MAT_IRON = 0
 MAT_BRASS = 1
 MAT_GLASS = 2
 MAT_FLAME = 3
+MAT_STRAP = 4
 
 MATERIALS = [
     ("aelant_ir.png", 1, 0.0, 0.0),
     ("aelant_br.png", 2, 0.0, 0.0),
     ("aelant_gl.png", 3, 0.0, 1.0),
     ("aelant_fl.png", 4, 0.0, 1.0),
+    ("aelant_st.png", 5, 0.0, 0.0),
 ]
 
 FLAME_CENTER = (0.0, 0.0, -0.02)
+STRAP_GRIP_Z = 0.78
 
 
 # ---------------------------------------------------------------------------
@@ -173,6 +177,37 @@ def make_flame_texture(size: int = 64) -> bytes:
             r = 1.0
             g = 0.58 + 0.42 * (t ** 0.75)
             b = 0.12 + 0.82 * (t ** 2.2)
+            idx = (y * size + x) * 4
+            out[idx] = _clamp_u8(r * 255)
+            out[idx + 1] = _clamp_u8(g * 255)
+            out[idx + 2] = _clamp_u8(b * 255)
+            out[idx + 3] = 255
+    return bytes(out)
+
+
+def make_strap_texture(size: int = 64) -> bytes:
+    """Generate oiled dark-brown leather strap texture with subtle edge stitching."""
+    out = bytearray(size * size * 4)
+    for y in range(size):
+        for x in range(size):
+            n1 = _smooth_noise(x / 6.0, y / 10.0, 12, 101)
+            n2 = _smooth_noise(x / 3.0, y / 3.0, 24, 131)
+            grain = _hash2(x, y, 151)
+            pebble = n1 * 0.50 + n2 * 0.30 + grain * 0.20
+            # Slight darkening along edges for oiled leather wear
+            edge_dist = min(x, size - 1 - x)
+            vignette = 0.74 if edge_dist < 4 else 1.0
+            # Subtle warm tan stitching near left and right borders
+            stitch = 0.0
+            if x in (6, 7, size - 8, size - 7) and (y % 8 in (1, 2, 3, 4)):
+                stitch = 1.0
+            r = (0.20 + 0.14 * pebble) * vignette
+            g = (0.11 + 0.08 * pebble) * vignette
+            b = (0.055 + 0.04 * pebble) * vignette
+            if stitch > 0.0:
+                r = 0.58 + 0.10 * grain
+                g = 0.42 + 0.08 * grain
+                b = 0.22 + 0.05 * grain
             idx = (y * size + x) * 4
             out[idx] = _clamp_u8(r * 255)
             out[idx + 1] = _clamp_u8(g * 255)
@@ -491,9 +526,18 @@ def _oct_ring(radius: float, z: float) -> list[Vec3]:
     return pts
 
 
-def build_streetlamp_lantern() -> bytes:
-    """Build a Victorian four-sided streetlamp head chopped off at the neck collar."""
-    m = Lgmv4Builder("aelant")
+def _rect_ring(hx: float, hy: float, z: float, cx: float = 0.0, cy: float = 0.0) -> list[Vec3]:
+    return [
+        (cx - hx, cy - hy, z),
+        (cx + hx, cy - hy, z),
+        (cx + hx, cy + hy, z),
+        (cx - hx, cy + hy, z),
+    ]
+
+
+def build_streetlamp_lantern(model_name: str = "aelant", z_offset: float = 0.0) -> bytes:
+    """Build a Victorian four-sided streetlamp head chopped off at the neck collar with a leather strap."""
+    m = Lgmv4Builder(model_name)
     m.vhots.append((1, FLAME_CENTER))
 
     # 1. Chopped neck collar (octagonal brass socket + iron lip at base)
@@ -539,7 +583,7 @@ def build_streetlamp_lantern() -> bytes:
     m.add_frustum(_oct_ring(0.056, 0.345), _oct_ring(0.064, 0.395), MAT_IRON, cap_bot=False, cap_top=True)
     m.add_frustum(_oct_ring(0.078, 0.395), _oct_ring(0.022, 0.430), MAT_BRASS, cap_bot=True, cap_top=True)
 
-    # 9. Small iron carry ring / bail at the apex
+    # 9. Small brass carry ring / bail at the apex
     ring_pts = [
         (0.0, -0.042, 0.430),
         (0.0, -0.048, 0.468),
@@ -549,6 +593,40 @@ def build_streetlamp_lantern() -> bytes:
     ]
     for i in range(len(ring_pts) - 1):
         m.add_prism_between(ring_pts[i], ring_pts[i + 1], radius=0.011, mat_idx=MAT_BRASS, sides=4)
+
+    # 10. Brass clasp / buckle collar + twin rivets linking the apex ring to the leather strap
+    m.add_frustum(_rect_ring(0.026, 0.026, 0.485), _rect_ring(0.028, 0.028, 0.535), MAT_BRASS, cap_bot=True, cap_top=True)
+    for sx in (-1.0, 1.0):
+        m.add_prism_between((sx * 0.026, 0.0, 0.510), (sx * 0.036, 0.0, 0.510), radius=0.008, mat_idx=MAT_IRON, sides=4)
+
+    # 11. Twin vertical leather strap bands rising from buckle collar to the grip loop
+    for sx in (-1.0, 1.0):
+        cx = sx * 0.018
+        m.add_frustum(
+            _rect_ring(0.006, 0.018, 0.520, cx=cx),
+            _rect_ring(0.006, 0.018, 0.720, cx=cx),
+            MAT_STRAP,
+            cap_bot=True,
+            cap_top=True,
+        )
+
+    # 12. Curved leather hand-grip loop centered around STRAP_GRIP_Z (0.78)
+    loop_pts: list[Vec3] = []
+    n_seg = 12
+    for i in range(n_seg + 1):
+        ang = -math.pi * 0.5 + (2.0 * math.pi * i) / n_seg
+        ly = math.cos(ang) * 0.055
+        lz = STRAP_GRIP_Z + math.sin(ang) * 0.060
+        loop_pts.append((0.0, ly, lz))
+    for i in range(n_seg):
+        m.add_prism_between(loop_pts[i], loop_pts[i + 1], radius=0.014, mat_idx=MAT_STRAP, sides=4)
+
+    # 13. Small brass keeper ring where the strap bands meet the bottom of the grip loop
+    m.add_frustum(_rect_ring(0.028, 0.024, 0.710), _rect_ring(0.028, 0.024, 0.736), MAT_BRASS, cap_bot=True, cap_top=True)
+
+    if z_offset != 0.0:
+        m.pts = [(p[0], p[1], p[2] + z_offset) for p in m.pts]
+        m.vhots = [(vid, (vp[0], vp[1], vp[2] + z_offset)) for vid, vp in m.vhots]
 
     return m.build()
 
@@ -575,15 +653,22 @@ def main() -> None:
         "aelant_br.png": make_brass_texture(64),
         "aelant_gl.png": make_glass_texture(64),
         "aelant_fl.png": make_flame_texture(64),
+        "aelant_st.png": make_strap_texture(64),
     }
     for fname, rgba in textures.items():
         write_png_rgba(TXT16_DIR / fname, 64, 64, rgba)
         write_png_rgba(TXT_DIR / fname, 64, 64, rgba)
     write_materials()
-    model_bytes = build_streetlamp_lantern()
+    model_bytes = build_streetlamp_lantern("aelant", z_offset=0.0)
     out_path = OBJ_DIR / "aelant.bin"
     out_path.write_bytes(model_bytes)
-    print(f"Built {out_path} ({len(model_bytes)} bytes) and {len(textures)} textures.")
+    held_bytes = build_streetlamp_lantern("aelanth", z_offset=-STRAP_GRIP_Z)
+    held_path = OBJ_DIR / "aelanth.bin"
+    held_path.write_bytes(held_bytes)
+    print(
+        f"Built {out_path} ({len(model_bytes)} bytes), "
+        f"{held_path} ({len(held_bytes)} bytes), and {len(textures)} textures."
+    )
 
 
 if __name__ == "__main__":
