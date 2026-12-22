@@ -31,21 +31,24 @@ G_IDLE = (
     (0.486036, 0.375964, 0.423186, -0.665833),
     (0.486036, 0.375964, 0.423186, -0.665833),
 )
+# Neutral-wrist GBMID target pose: keep forearm/upper arm from GBMID block
+# while setting hand joints 3/4 equal to forearm joint 2 (0 deg twist instead
+# of vanilla GBMID's 153.3 deg q3 twist, preserving full bind wrist thickness).
 G_BLK = (
     (1.0, 0.0, 0.0, 0.0),
     (0.617183, -0.173769, 0.052198, -0.765614),
     (0.589058, -0.072159, 0.038925, -0.803921),
-    (0.271641, 0.925763, 0.208769, -0.159966),
-    (0.271641, 0.925763, 0.208769, -0.159966),
+    (0.589058, -0.072159, 0.038925, -0.803921),
+    (0.589058, -0.072159, 0.038925, -0.803921),
 )
 SH_ORIG = (0.2763, -0.5833, 1.4711)
 DIRS_ORIG = (
     (-0.2608, -0.9459, -0.1929),
     (0.3514, -0.9331, -0.0762),
-    (0.2060, -0.9500, -0.2360),
+    (0.209876, -0.973056, -0.095398),
 )
-SEG_LENS = (0.9575, 0.9585, 0.2100)
-RAISE_Z = 0.60
+SEG_LENS = (0.9575, 0.9585, 0.2621)
+RAISE_Z = 0.72
 
 
 def _add(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:

@@ -656,17 +656,18 @@ def write_materials() -> None:
 
 
 def build_arm_cal() -> bytes:
-    """Build a 586-byte CAL v1 PlayerArm skeleton pre-aligned from ph212203 idle to raised GBMID block."""
-    # Pre-rotate seg_dirs by ph212203 -> GBMID under Dark Engine mp_compute_joints
-    # so native PlayerArm idle renders in the exact Blackjack Block pose, raised
-    # +0.60 ft in Z (1.4711 -> 2.0711) so the lantern glass clears the bottom edge.
-    shoulder = (0.2763, -0.5833, 2.0711)
+    """Build a 586-byte CAL v1 PlayerArm skeleton pre-aligned from ph212203 idle to neutral-wrist GBMID."""
+    # Pre-rotate seg_dirs by ph212203 -> neutral-wrist GBMID (hand joint 3 aligned
+    # with forearm joint 2 to avoid GBMID's 153.3 deg wrist twist) under Dark Engine
+    # mp_compute_joints, raised +0.72 ft in Z (1.4711 -> 2.1911) with j4 centered
+    # inside the curled fingers so the lantern clears the bottom edge.
+    shoulder = (0.2763, -0.5833, 2.1911)
     seg_dirs = [
-        _norm((0.714574, -0.699253, 0.020709)),
-        _norm((0.824145, -0.359463, 0.437689)),
-        _norm((0.637166, -0.762043, 0.115367)),
+        _norm((0.714574, -0.699253, 0.020710)),
+        _norm((0.824146, -0.359462, 0.437688)),
+        _norm((0.286169, -0.292058, -0.912584)),
     ]
-    seg_lens = [0.9575, 0.9585, 0.2100]
+    seg_lens = [0.9575, 0.9585, 0.2621]
 
     out = bytearray()
     # Header: ver=1, num_torsos=1, num_limbs=1
