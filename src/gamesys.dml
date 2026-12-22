@@ -5,11 +5,6 @@ CreateArch "Object" "AE_LanternItem"
 	+ObjProp "GameName" = name_ae_lantern: "Lantern"
 	+ObjProp "GameDesc" = desc_ae_lantern: "Portable lantern. Use item to relight nearby flames."
 	+ObjProp "ModelName" = aelant
-	+ObjProp "InvRendType"
-	{
-		"Type" "Alternate Model"
-		"Resource" "aelant"
-	}
 	+ObjProp "InvType" = Item
 	+ObjProp "InvLimbModel" = armbh
 	+ObjProp "WpnExposure" = 0

@@ -30,12 +30,12 @@ const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
 const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
 
-// Handheld model presets: [standaloneModel, heldAttachedModel, standaloneScale, attachedScale, standaloneFlameZ, attachedFlameZ]
+// Handheld model presets: [standaloneModel, heldAttachedModel, standaloneScale, attachedScale, standaloneFlameZ, attachedFlameZ, attachRelZ, attachYawOffset]
 g_AEL_Models <- [
-	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734],
-	["lantern", "lantern", 0.48, 0.89,  0.00,  -0.09],
-	["roblant", "roblant", 0.44, 0.82,  0.02,  -0.07],
-	["hlamp",   "hlamp",   0.36, 0.67, -0.04,  -0.11]
+	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734,  0.000,  0.0],
+	["lantern", "lantern", 0.42, 0.78, -0.108, -0.201, -0.406, 90.0],
+	["roblant", "roblant", 0.36, 0.67, -0.167, -0.311, -0.295,  0.0],
+	["hlamp",   "hlamp",   0.36, 0.67, -0.378, -0.704,  0.168,  0.0]
 ];
 
 // Color presets: [hue, saturation]
@@ -82,6 +82,7 @@ g_AELantern <- {
 
 	// Runtime objects & state
 	carried = 0,
+	carriedModelName = "",
 	viewObj = 0,
 	viewModelName = "",
 	viewScale = 0.0,
@@ -350,6 +351,7 @@ function AEL_PrepareGear(item) {
 				Property.Set(item, p, "", 0);
 		} catch (e) {}
 	}
+	g_AELantern.carriedModelName = "";
 }
 
 function AEL_FindCarriedLantern(player) {
@@ -382,6 +384,35 @@ function AEL_EnsureInventory(player) {
 	g_AELantern.carried = item;
 	AEL_PrepareGear(item);
 	return true;
+}
+
+function AEL_SyncCarriedModel() {
+	local invModel = g_AEL_Models[g_AELantern.cfgModelIdx][0];
+	if (g_AELantern.carried <= 0 || !Object.Exists(g_AELantern.carried))
+		return;
+	if (g_AELantern.carriedModelName == invModel)
+		return;
+	local targets = [g_AELantern.carried];
+	local arch = AEL_ObjId(Object.Named(AEL_ITEM_ARCH));
+	if (arch < 0)
+		targets.insert(0, arch);
+	foreach (obj in targets) {
+		try {
+			if (!Property.Possessed(obj, "ModelName") || Property.Get(obj, "ModelName", "") != invModel)
+				Property.Set(obj, "ModelName", "", invModel);
+		} catch (e) {}
+		try {
+			if (Property.Possessed(obj, "InvRendType"))
+				Property.Remove(obj, "InvRendType");
+		} catch (e) {}
+		try {
+			if (Property.Possessed(obj, "InvRendType")) {
+				Property.Set(obj, "InvRendType", "Type", 0);
+				Property.Set(obj, "InvRendType", "Resource", invModel);
+			}
+		} catch (e) {}
+	}
+	g_AELantern.carriedModelName = invModel;
 }
 
 function AEL_ClearDistance(player, start, axis, reach) {
@@ -493,7 +524,7 @@ function AEL_EnsurePlyrArm(player) {
 	return 0;
 }
 
-function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, yawDeg, now) {
+function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, yawDeg, now, relZ, yawOffset) {
 	if (arm <= 0 || g_AELantern.viewObj <= 0 ||
 		!Object.Exists(arm) || !Object.Exists(g_AELantern.viewObj))
 		return false;
@@ -502,6 +533,9 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, yawDeg, now) {
 			Property.Get(g_AELantern.viewObj, "HasRefs", "") != 0)
 			Property.Set(g_AELantern.viewObj, "HasRefs", "", 0);
 	} catch (e) {}
+	local yawRad = yawDeg * (AEL_PI / 180.0);
+	local rpos = vector(cos(yawRad) * lungeX * 0.45, sin(yawRad) * lungeX * 0.45, relZ + lungeZ * 0.45);
+	local rrot = vector(0.0, 0.0, yawDeg + yawOffset);
 	local l = 0;
 	try {
 		l = Link.GetOne("DetailAttachement", g_AELantern.viewObj, arm);
@@ -517,8 +551,8 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, yawDeg, now) {
 			if (!l) return false;
 			LinkTools.LinkSetData(l, "Type", AEL_DET_TYPE_JOINT);
 			LinkTools.LinkSetData(l, "joint", AEL_ATTACH_JOINT);
-			LinkTools.LinkSetData(l, "rel pos", vector(0.0, 0.0, 0.0));
-			LinkTools.LinkSetData(l, "rel rot", vector(0.0, 0.0, yawDeg));
+			LinkTools.LinkSetData(l, "rel pos", rpos);
+			LinkTools.LinkSetData(l, "rel rot", rrot);
 			LinkTools.LinkSetData(l, "Flags", AEL_DET_FLAGS);
 			g_AELantern.attachLink = l;
 			g_AELantern.armAttached = true;
@@ -535,13 +569,10 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, yawDeg, now) {
 		g_AELantern.armAttached = true;
 	}
 	try {
-		if (lungeX != 0.0 || lungeZ != 0.0)
-			LinkTools.LinkSetData(l, "rel pos", vector(lungeX * 0.45, 0.0, lungeZ * 0.45));
-		else
-			LinkTools.LinkSetData(l, "rel pos", vector(0.0, 0.0, 0.0));
+		LinkTools.LinkSetData(l, "rel pos", rpos);
 	} catch (e) {}
 	try {
-		LinkTools.LinkSetData(l, "rel rot", vector(0.0, 0.0, yawDeg));
+		LinkTools.LinkSetData(l, "rel rot", rrot);
 	} catch (e) {}
 	return true;
 }
@@ -680,7 +711,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		AEL_ReleasePlyrArm(player, curWeapon);
 	} else if (wantArm) {
 		local arm = AEL_EnsurePlyrArm(player);
-		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, camAng.z, now)) {
+		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, camAng.z, now, preset[6], preset[7])) {
 			usingArm = true;
 			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 2200) {
 				g_AELantern.armDiagLogged = true;
@@ -711,7 +742,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		if (g_AELantern.cfgViewModel && height > 0.04) {
 			if (AEL_EnsureViewModel(eye, false)) {
 				// Keep the lantern hanging vertically by using heading only
-				Object.Teleport(g_AELantern.viewObj, worldPos, vector(0.0, 0.0, camAng.z));
+				Object.Teleport(g_AELantern.viewObj, worldPos, vector(0.0, 0.0, camAng.z + preset[7]));
 			}
 		} else {
 			AEL_HideViewModel(player);
@@ -1234,6 +1265,7 @@ function AEL_Tick(player, now) {
 	local wet = AEL_CheckUnderwater(player);
 
 	local created = AEL_EnsureInventory(player);
+	AEL_SyncCarriedModel();
 	local curAfterCreate = AEL_ObjId(DarkUI.InvItem());
 	local autoSelected = created && g_AELantern.carried > 0 && curAfterCreate == g_AELantern.carried;
 	if (autoSelected && (!toggleReq || remote || wet)) {
@@ -1396,6 +1428,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.initialized = false;
 				g_AELantern.dbmodTried = false;
 				g_AELantern.carried = 0;
+				g_AELantern.carriedModelName = "";
 				g_AELantern.viewObj = 0;
 				g_AELantern.viewModelName = "";
 				g_AELantern.viewScale = 0.0;
