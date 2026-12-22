@@ -177,6 +177,8 @@ class TestLanternMesh(unittest.TestCase):
             self.assertAlmostEqual(mag, 1.0, places=4)
         for ln in seg_lens:
             self.assertTrue(math.isfinite(ln) and ln > 0.0)
+        cal_scale = struct.unpack_from("<f", cal, 582)[0]
+        self.assertAlmostEqual(cal_scale, 1.0, places=5)
 
         # 3. Verify LGMM v1 mesh
         self.assertTrue(ARM_MODEL_PATH.is_file(), f"Missing {ARM_MODEL_PATH}")

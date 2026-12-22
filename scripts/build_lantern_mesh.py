@@ -723,7 +723,8 @@ def build_arm_cal() -> bytes:
         out += struct.pack("<3f", *dv)
     padded_lens = seg_lens + [0.0] * (16 - len(seg_lens))
     out += struct.pack("<16f", *padded_lens)
-    out += struct.pack("<I", 0)
+    # Trailing CAL v1 float m_MotionScale (1.0f = 0x3f800000; 0.0f breaks PlayerArm positioning)
+    out += struct.pack("<f", 1.0)
     assert len(out) == 586
     return bytes(out)
 
