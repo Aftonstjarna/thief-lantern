@@ -174,7 +174,7 @@ class TestLanternMesh(unittest.TestCase):
         self.assertTrue(all(math.isfinite(c) for c in shoulder))
         self.assertAlmostEqual(shoulder[0], 0.2763, places=3)
         self.assertAlmostEqual(shoulder[1], -0.5833, places=3)
-        self.assertTrue(2.4 < shoulder[2] < 2.65)
+        self.assertTrue(2.2 < shoulder[2] < 2.5)
         nseg = struct.unpack_from("<I", cal, 280 + 8)[0]
         self.assertEqual(nseg, 3)
         seg_dirs = [struct.unpack_from("<3f", cal, 280 + 46 + i * 12) for i in range(nseg)]

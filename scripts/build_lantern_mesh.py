@@ -697,9 +697,9 @@ def build_arm_cal() -> bytes:
     """Build a 586-byte CAL v1 PlayerArm skeleton pre-aligned from ph212203 idle to neutral-wrist GBMID."""
     # Pre-rotate seg_dirs by ph212203 -> neutral-wrist GBMID (hand joint 3 aligned
     # with forearm joint 2 to avoid GBMID's 153.3 deg wrist twist) under Dark Engine
-    # mp_compute_joints, raised +1.06 ft in Z (1.4711 -> 2.5311) with j4 centered
+    # mp_compute_joints, raised +0.88 ft in Z (1.4711 -> 2.3511) with j4 centered
     # inside the curled fingers so the larger mainhand lantern clears the bottom edge.
-    shoulder = (0.2763, -0.5833, 2.5311)
+    shoulder = (0.2763, -0.5833, 2.3511)
     seg_dirs = [
         _norm((0.714574, -0.699253, 0.020710)),
         _norm((0.824146, -0.359462, 0.437688)),
