@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import math
 import struct
+import sys
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from patch_closed_fist import patch_bjachand_bytes
 OBJ_DIR = REPO_ROOT / "src" / "obj"
 MESH_DIR = REPO_ROOT / "src" / "mesh"
 MODEL_PATH = OBJ_DIR / "aelant.bin"
@@ -155,7 +159,7 @@ class TestLanternMesh(unittest.TestCase):
         self.assertTrue(all(math.isfinite(c) for c in shoulder))
         self.assertLess(shoulder[0], 0.0)
         self.assertLess(shoulder[1], 0.0)
-        self.assertTrue(1.0 < shoulder[2] < 2.2)
+        self.assertTrue(2.0 < shoulder[2] < 2.6)
         nseg = struct.unpack_from("<I", cal, 280 + 8)[0]
         self.assertEqual(nseg, 3)
         seg_dirs = [struct.unpack_from("<3f", cal, 280 + 46 + i * 12) for i in range(nseg)]
@@ -165,9 +169,53 @@ class TestLanternMesh(unittest.TestCase):
             self.assertAlmostEqual(mag, 1.0, places=4)
         for ln in seg_lens:
             self.assertTrue(math.isfinite(ln) and ln > 0.0)
-        self.assertGreater(seg_lens[0], 1.5)
+        self.assertTrue(1.4 < seg_lens[0] < 1.85)
+        self.assertTrue(0.15 < seg_lens[2] < 0.30)
         cal_scale = struct.unpack_from("<f", cal, 582)[0]
         self.assertAlmostEqual(cal_scale, 1.0, places=5)
+
+    def test_patch_closed_fist_pmnm(self) -> None:
+        # Synthetic minimal PMNM container with 2 x 56-byte material entries
+        omats = 0x3C
+        mat_sz = 56
+        ojoints = omats + 2 * mat_sz
+        hdr = struct.pack(
+            "<4s14I",
+            b"PMNM",
+            0,
+            2,   # nmats
+            5,   # njoints
+            0,   # nverts
+            48,  # nidx
+            0,
+            0,
+            omats,
+            ojoints,
+            ojoints,
+            ojoints,
+            ojoints,
+            ojoints,
+            ojoints,
+        )
+        mat0 = b"ND-playerarm.psd".ljust(32, b"\x00") + struct.pack("<6I", 0, 0, 0, 1, 0, 30)
+        mat1 = b"ND-blackjack.psd".ljust(32, b"\x00") + struct.pack("<6I", 0, 0, 0, 1, 30, 18)
+        synthetic = b"PREFIX" + hdr + mat0 + mat1
+
+        patched, zeroed = patch_bjachand_bytes(synthetic)
+        self.assertEqual(len(patched), len(synthetic))
+        self.assertEqual(zeroed, 18)
+        pidx = patched.find(b"PMNM")
+        arm_cnt = struct.unpack_from("<I", patched, pidx + omats + 52)[0]
+        bj_cnt = struct.unpack_from("<I", patched, pidx + omats + mat_sz + 52)[0]
+        self.assertEqual(arm_cnt, 30)
+        self.assertEqual(bj_cnt, 0)
+
+        with self.assertRaises(ValueError):
+            patch_bjachand_bytes(b"NO_HD_CHUNK")
+
+        mat1_other = b"ND-plsword.psd".ljust(32, b"\x00") + struct.pack("<6I", 0, 0, 0, 1, 30, 18)
+        with self.assertRaises(ValueError):
+            patch_bjachand_bytes(b"PREFIX" + hdr + mat0 + mat1_other)
 
 
 if __name__ == "__main__":

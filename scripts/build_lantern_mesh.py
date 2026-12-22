@@ -657,16 +657,16 @@ def write_materials() -> None:
 
 def build_arm_cal() -> bytes:
     """Build a 586-byte CAL v1 PlayerArm skeleton raised into the right-hand lantern-holding position."""
-    # Move shoulder behind/right/below the camera so the upper-arm stump never shows on screen,
-    # and compensate seg0 (shoulder -> elbow) for d99brelx idle frame 56 so the bracer, hand,
-    # and lantern stay at natural arm's-length framing in the lower-right 16:9 viewport.
-    shoulder = (-0.550, -0.650, 1.550)
+    # Keep shoulder behind/right of the camera so the upper-arm stump never shows on screen,
+    # raise the hand + lantern back into the lower-right 16:9 viewport, and point seg2
+    # directly into the closed-fist grip center of bjachand.bin (joint[3] -> fist center).
+    shoulder = (-0.620, -0.250, 2.350)
     seg_dirs = [
         _norm((0.7049, -0.6913, 0.1585)),
         _norm((0.351, -0.933, -0.076)),
-        _norm((0.377, -0.925, -0.047)),
+        _norm((0.206, -0.950, -0.236)),
     ]
-    seg_lens = [1.9927, 0.9585, 0.7416]
+    seg_lens = [1.6500, 0.9585, 0.2100]
 
     out = bytearray()
     # Header: ver=1, num_torsos=1, num_limbs=1
