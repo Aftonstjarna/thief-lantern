@@ -12,8 +12,7 @@ OBJ_DIR = REPO_ROOT / "src" / "obj"
 MESH_DIR = REPO_ROOT / "src" / "mesh"
 MODEL_PATH = OBJ_DIR / "aelant.bin"
 HELD_MODEL_PATH = OBJ_DIR / "aelanth.bin"
-ARM_MODEL_PATH = MESH_DIR / "aelarm.bin"
-ARM_CAL_PATH = MESH_DIR / "aelarm.cal"
+ARM_CAL_PATH = MESH_DIR / "armbh.cal"
 TEXTURE_NAMES = ("aelant_ir.png", "aelant_br.png", "aelant_gl.png", "aelant_fl.png", "aelant_st.png")
 
 
@@ -144,20 +143,7 @@ class TestLanternMesh(unittest.TestCase):
         self.assertGreaterEqual(held_max[2], 0.0)
         self.assertLess(held_min[2], -0.9)
 
-    def test_arm_texture_cal_and_lgmm_v1(self) -> None:
-        # 1. Verify arm atlas textures
-        for folder in ("txt16", "txt"):
-            p = MESH_DIR / folder / "aelarm.png"
-            self.assertTrue(p.is_file(), f"Missing arm texture {p}")
-            data = p.read_bytes()
-            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
-            ihdr_len = struct.unpack_from(">I", data, 8)[0]
-            self.assertEqual(ihdr_len, 13)
-            self.assertEqual(data[12:16], b"IHDR")
-            w, h, depth, ctype = struct.unpack_from(">IIBB", data, 16)
-            self.assertEqual((w, h, depth, ctype), (64, 64, 8, 6))
-
-        # 2. Verify CAL v1 PlayerArm skeleton
+    def test_arm_cal_skeleton(self) -> None:
         self.assertTrue(ARM_CAL_PATH.is_file(), f"Missing {ARM_CAL_PATH}")
         cal = ARM_CAL_PATH.read_bytes()
         self.assertEqual(len(cal), 586)
@@ -179,85 +165,6 @@ class TestLanternMesh(unittest.TestCase):
             self.assertTrue(math.isfinite(ln) and ln > 0.0)
         cal_scale = struct.unpack_from("<f", cal, 582)[0]
         self.assertAlmostEqual(cal_scale, 1.0, places=5)
-
-        # 3. Verify LGMM v1 mesh
-        self.assertTrue(ARM_MODEL_PATH.is_file(), f"Missing {ARM_MODEL_PATH}")
-        b = ARM_MODEL_PATH.read_bytes()
-        magic, ver, f0, f1, f2, layout, n_segs, n_smatrs, n_sjoints, n_pgons, n_verts, n_weights = struct.unpack_from(
-            "<4s4I4B2HI", b, 0
-        )
-        self.assertEqual((magic, ver, layout, n_segs, n_smatrs, n_sjoints, n_weights), (b"LGMM", 1, 0, 2, 1, 5, 0))
-        self.assertGreater(n_pgons, 100)
-        self.assertGreater(n_verts, 60)
-
-        offs = struct.unpack_from("<10I", b, 0x20)
-        off_jmap, off_segs, off_smatrs, off_smatsegs, off_pgons, off_pnorms, off_verts, off_uv_vn, off_weights, off_pad = offs
-        self.assertEqual(off_jmap, 0x48)
-        self.assertEqual(off_segs - off_jmap, n_sjoints * 2)
-        self.assertEqual(off_smatrs - off_segs, n_segs * 20)
-        self.assertEqual(off_smatsegs - off_smatrs, n_smatrs * 40)
-        self.assertEqual(off_pgons - off_smatsegs, n_segs * 16)
-        self.assertEqual(off_pnorms - off_pgons, n_pgons * 16)
-        self.assertEqual(off_verts - off_pnorms, n_pgons * 12)
-        self.assertEqual(off_uv_vn - off_verts, n_verts * 12)
-        self.assertEqual(off_weights - off_uv_vn, n_verts * 12)
-        self.assertEqual(off_weights, len(b))
-        self.assertEqual(off_pad, 0)
-
-        # Verify smatr and smatseg ranges
-        tex_raw = b[off_smatrs : off_smatrs + 16].split(b"\x00")[0]
-        self.assertEqual(tex_raw, b"aelarm.png")
-        s_cnt, sm_pgons, sm_verts = struct.unpack_from("<B2xII", b, off_smatrs + 25)
-        self.assertEqual((s_cnt, sm_pgons, sm_verts), (n_segs, n_pgons, n_verts))
-
-        verts = [struct.unpack_from("<3f", b, off_verts + i * 12) for i in range(n_verts)]
-        norms = [struct.unpack_from("<3f", b, off_pnorms + i * 12) for i in range(n_pgons)]
-        for p in verts:
-            self.assertTrue(all(math.isfinite(c) for c in p))
-        for n in norms:
-            mag = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
-            self.assertAlmostEqual(mag, 1.0, places=4)
-
-        p_total = 0
-        v_total = 0
-        for s_i in range(n_segs):
-            pc, ps, vc, vs, _, mat_i, seg_i = struct.unpack_from("<4HI2H", b, off_smatsegs + s_i * 16)
-            self.assertEqual((ps, vs, mat_i, seg_i), (p_total, v_total, 0, s_i))
-            self.assertGreater(pc, 0)
-            self.assertGreater(vc, 0)
-            for p_i in range(ps, ps + pc):
-                v0, v1, v2, mat, plane_d, ni, pad = struct.unpack_from("<4Hf2H", b, off_pgons + p_i * 16)
-                self.assertEqual((mat, ni, pad), (0, p_i, 0xFFFF))
-                for v in (v0, v1, v2):
-                    self.assertTrue(vs <= v < vs + vc)
-                p0, p1, p2 = verts[v0], verts[v1], verts[v2]
-                n = norms[ni]
-                e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
-                e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
-                # LGMM v1 uses CCW outward winding: (e1 x e2) . n > 0
-                ccw_n = (
-                    e1[1] * e2[2] - e1[2] * e2[1],
-                    e1[2] * e2[0] - e1[0] * e2[2],
-                    e1[0] * e2[1] - e1[1] * e2[0],
-                )
-                self.assertGreater(ccw_n[0] * n[0] + ccw_n[1] * n[1] + ccw_n[2] * n[2], 0.0, f"Poly {p_i} bad CCW winding")
-                expected_d = -(n[0] * p0[0] + n[1] * p0[1] + n[2] * p0[2])
-                self.assertAlmostEqual(plane_d, expected_d, places=4)
-            p_total += pc
-            v_total += vc
-        self.assertEqual((p_total, v_total), (n_pgons, n_verts))
-
-        # Verify packed vertex normals are unit-length (scaled by 256 in 10-bit signed fields)
-        def s10(x: int) -> float:
-            x &= 0x3FF
-            return (x - 1024 if x >= 512 else x) / 256.0
-
-        for i in range(n_verts):
-            u, v, pk = struct.unpack_from("<2fI", b, off_uv_vn + i * 12)
-            self.assertTrue(math.isfinite(u) and math.isfinite(v))
-            nx, ny, nz = s10(pk >> 22), s10(pk >> 12), s10(pk >> 2)
-            mag = math.sqrt(nx * nx + ny * ny + nz * nz)
-            self.assertTrue(0.9 < mag < 1.1, f"Vertex {i} bad packed normal mag={mag}")
 
 
 if __name__ == "__main__":

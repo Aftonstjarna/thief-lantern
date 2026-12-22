@@ -24,7 +24,7 @@ const AEL_LIGHT_NAME = "AE_LanternLight";
 const AEL_VIEW_NAME = "AE_LanternView";
 const AEL_ARM_NAME = "AE_LanternArmObj";
 const AEL_WICK_PREFIX = "AE_LantWick_";
-const AEL_ARM_MODEL = "aelarm";
+const AEL_ARM_MODEL = "armbh";
 const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
 const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)

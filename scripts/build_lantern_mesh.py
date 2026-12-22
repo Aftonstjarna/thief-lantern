@@ -7,10 +7,7 @@ Zero external dependencies (Python stdlib only). Outputs:
   - src/obj/txt16/aelant_{ir,br,gl,fl,st}.png
   - src/obj/txt/aelant_{ir,br,gl,fl,st}.png
   - src/obj/txt16/aelant_{gl,fl}.mtl
-  - src/mesh/aelarm.bin
-  - src/mesh/aelarm.cal
-  - src/mesh/txt16/aelarm.png
-  - src/mesh/txt/aelarm.png
+  - src/mesh/armbh.cal
 """
 
 from __future__ import annotations
@@ -25,8 +22,6 @@ OBJ_DIR = REPO_ROOT / "src" / "obj"
 TXT16_DIR = OBJ_DIR / "txt16"
 TXT_DIR = OBJ_DIR / "txt"
 MESH_DIR = REPO_ROOT / "src" / "mesh"
-MESH_TXT16_DIR = MESH_DIR / "txt16"
-MESH_TXT_DIR = MESH_DIR / "txt"
 
 MAT_IRON = 0
 MAT_BRASS = 1
@@ -653,50 +648,12 @@ def write_materials() -> None:
         (TXT16_DIR / f"{stem}.mtl").write_text(self_lit_mtl, encoding="utf-8")
 
 
-def make_arm_texture(size: int = 64) -> bytes:
-    """Atlas texture: top half (V 0..0.5) dark woven thief sleeve, bottom half (V 0.5..1.0) worn leather glove/bracer."""
-    out = bytearray(size * size * 4)
-    half = size // 2
-    for y in range(size):
-        for x in range(size):
-            idx = (y * size + x) * 4
-            if y < half:
-                # Top half: dark charcoal-slate woven cloth sleeve
-                weave = 0.5 + 0.5 * math.sin((x + y) * 1.1) * math.cos((x - y) * 0.9)
-                n1 = _smooth_noise(x / 6.0, y / 6.0, 10, 101)
-                grain = _hash2(x, y, 113)
-                shade = 0.13 + 0.07 * n1 + 0.04 * weave + 0.03 * grain
-                # Subtle cuff edge darkening near seam
-                if y >= half - 2:
-                    shade *= 0.72
-                out[idx] = _clamp_u8(shade * 210)
-                out[idx + 1] = _clamp_u8(shade * 218)
-                out[idx + 2] = _clamp_u8(shade * 238)
-                out[idx + 3] = 255
-            else:
-                # Bottom half: dark warm-brown worn leather glove & stitched bracer cuff
-                ly = y - half
-                n1 = _smooth_noise(x / 5.0, ly / 5.0, 12, 131)
-                n2 = _smooth_noise(x / 2.5, ly / 2.5, 24, 149)
-                grain = _hash2(x, y, 163)
-                leather = 0.16 + 0.10 * n1 + 0.05 * n2 + 0.04 * grain
-                # Stitched seam border lines near y = half + 3 and size - 4
-                if ly in (3, half - 4) and (x % 4 in (0, 1)):
-                    leather += 0.13
-                elif ly in (0, 1):
-                    leather *= 0.65
-                out[idx] = _clamp_u8(leather * 255)
-                out[idx + 1] = _clamp_u8(leather * 182)
-                out[idx + 2] = _clamp_u8(leather * 124)
-                out[idx + 3] = 255
-    return bytes(out)
-
-
 def build_arm_cal() -> bytes:
     """Build a 586-byte CAL v1 PlayerArm skeleton raised into the right-hand lantern-holding position."""
-    # Baseline vanilla shoulder (+0.276, -0.583, +1.471) raised by (-0.80, +1.12, +1.95)
-    # so the hanging lantern sits cleanly inside the lower-right 16:9 viewport.
-    shoulder = (-0.524, 0.537, 3.421)
+    # Baseline vanilla shoulder (+0.276, -0.583, +1.471) raised by (-0.55, +1.00, +1.65)
+    # so Garrett's native armbh forearm enters from the bottom-right and the hanging
+    # lantern sits cleanly inside the lower-right 16:9 viewport.
+    shoulder = (-0.274, 0.417, 3.121)
     seg_dirs = [
         _norm((-0.261, -0.946, -0.193)),
         _norm((0.351, -0.933, -0.076)),
@@ -729,327 +686,6 @@ def build_arm_cal() -> bytes:
     return bytes(out)
 
 
-class LgmmV1Builder:
-    """Builds a clean-room multi-segment rigid Dark Engine LGMM v1 mesh."""
-
-    def __init__(self, tex_name: str = "aelarm.png", sjoints: int = 5) -> None:
-        self.tex_name = tex_name
-        self.sjoints = sjoints
-        # Each segment: (joint_id, verts, uvs, tris_ccw)
-        # where each tri is (v0, v1, v2, norm) in segment-local coordinates with CCW outward winding.
-        self.segments: list[tuple[int, list[Vec3], list[Vec2], list[tuple[int, int, int, Vec3]]]] = []
-
-    def add_segment(self, joint_id: int) -> int:
-        idx = len(self.segments)
-        self.segments.append((joint_id, [], [], []))
-        return idx
-
-    def _add_vert(self, seg_idx: int, p: Vec3, uv: Vec2) -> int:
-        _, verts, uvs, _ = self.segments[seg_idx]
-        vi = len(verts)
-        verts.append((float(p[0]), float(p[1]), float(p[2])))
-        uvs.append((float(uv[0]), float(uv[1])))
-        return vi
-
-    def add_tri(
-        self,
-        seg_idx: int,
-        p0: Vec3,
-        p1: Vec3,
-        p2: Vec3,
-        uv0: Vec2,
-        uv1: Vec2,
-        uv2: Vec2,
-        outward: Vec3,
-    ) -> None:
-        """Add a CCW-wound triangle matching outward normal ((p1-p0)x(p2-p0) . outward > 0)."""
-        e1 = _sub(p1, p0)
-        e2 = _sub(p2, p0)
-        ccw_n = _cross(e1, e2)
-        if _dot(ccw_n, ccw_n) < 1e-12:
-            return
-        if _dot(ccw_n, outward) < 0.0:
-            p1, p2 = p2, p1
-            uv1, uv2 = uv2, uv1
-            ccw_n = _scale(ccw_n, -1.0)
-        n = _norm(ccw_n)
-        v0 = self._add_vert(seg_idx, p0, uv0)
-        v1 = self._add_vert(seg_idx, p1, uv1)
-        v2 = self._add_vert(seg_idx, p2, uv2)
-        self.segments[seg_idx][3].append((v0, v1, v2, n))
-
-    def add_tube_chain(
-        self,
-        seg_idx: int,
-        rings: list[list[Vec3]],
-        v_coords: list[float],
-        cap_start: bool = False,
-        cap_end: bool = False,
-        u_wrap: float = 1.0,
-    ) -> None:
-        """Connect a sequence of equal-length point rings into a closed tube with smooth CCW winding."""
-        n_sides = len(rings[0])
-        centers = [
-            _scale(
-                (sum(p[0] for p in r) / n_sides, sum(p[1] for p in r) / n_sides, sum(p[2] for p in r) / n_sides),
-                1.0,
-            )
-            for r in rings
-        ]
-        # Reuse vertices along the tube so averaged vertex normals are smooth
-        _, verts, uvs, tris = self.segments[seg_idx]
-        ring_vidx: list[list[int]] = []
-        for r_i, ring in enumerate(rings):
-            row: list[int] = []
-            vv = v_coords[r_i]
-            for s_i in range(n_sides + 1):
-                p = ring[s_i % n_sides]
-                uu = (s_i / n_sides) * u_wrap
-                row.append(self._add_vert(seg_idx, p, (uu, vv)))
-            ring_vidx.append(row)
-
-        def _emit_ccw_idx(i0: int, i1: int, i2: int, outward: Vec3) -> None:
-            p0, p1, p2 = verts[i0], verts[i1], verts[i2]
-            ccw_n = _cross(_sub(p1, p0), _sub(p2, p0))
-            if _dot(ccw_n, ccw_n) < 1e-12:
-                return
-            if _dot(ccw_n, outward) < 0.0:
-                i1, i2 = i2, i1
-                ccw_n = _scale(ccw_n, -1.0)
-            tris.append((i0, i1, i2, _norm(ccw_n)))
-
-        for r_i in range(len(rings) - 1):
-            c_mid = _scale(_add(centers[r_i], centers[r_i + 1]), 0.5)
-            for s_i in range(n_sides):
-                i00 = ring_vidx[r_i][s_i]
-                i01 = ring_vidx[r_i][s_i + 1]
-                i11 = ring_vidx[r_i + 1][s_i + 1]
-                i10 = ring_vidx[r_i + 1][s_i]
-                q_mid = _scale(_add(_add(verts[i00], verts[i01]), _add(verts[i11], verts[i10])), 0.25)
-                outward = _sub(q_mid, c_mid)
-                _emit_ccw_idx(i00, i01, i11, outward)
-                _emit_ccw_idx(i00, i11, i10, outward)
-
-        if cap_start:
-            c0 = centers[0]
-            out_dir = _norm(_sub(c0, centers[1]))
-            ci = self._add_vert(seg_idx, c0, (0.5, v_coords[0]))
-            for s_i in range(n_sides):
-                _emit_ccw_idx(ci, ring_vidx[0][s_i + 1], ring_vidx[0][s_i], out_dir)
-        if cap_end:
-            c_last = centers[-1]
-            out_dir = _norm(_sub(c_last, centers[-2]))
-            ci = self._add_vert(seg_idx, c_last, (0.5, v_coords[-1]))
-            for s_i in range(n_sides):
-                _emit_ccw_idx(ci, ring_vidx[-1][s_i], ring_vidx[-1][s_i + 1], out_dir)
-
-    def build(self) -> bytes:
-        n_segs = len(self.segments)
-        n_smatrs = 1
-        smatseg_entries: list[tuple[int, int, int, int, int, int, int]] = []
-        pgon_bytes = bytearray()
-        pnorm_bytes = bytearray()
-        vert_bytes = bytearray()
-        uv_vn_bytes = bytearray()
-
-        pgon_cursor = 0
-        vert_cursor = 0
-        for seg_idx, (_, verts, uvs, tris) in enumerate(self.segments):
-            v_start = vert_cursor
-            p_start = pgon_cursor
-            v_cnt = len(verts)
-            p_cnt = len(tris)
-
-            # Accumulate smooth per-vertex normals inside this segment
-            vn_acc = [[0.0, 0.0, 0.0] for _ in range(v_cnt)]
-            for lv0, lv1, lv2, n in tris:
-                gv0, gv1, gv2 = v_start + lv0, v_start + lv1, v_start + lv2
-                p0 = verts[lv0]
-                plane_d = -_dot(n, p0)
-                pgon_bytes += struct.pack("<4Hf2H", gv0, gv1, gv2, 0, plane_d, pgon_cursor, 0xFFFF)
-                pnorm_bytes += struct.pack("<3f", n[0], n[1], n[2])
-                for lv in (lv0, lv1, lv2):
-                    vn_acc[lv][0] += n[0]
-                    vn_acc[lv][1] += n[1]
-                    vn_acc[lv][2] += n[2]
-                pgon_cursor += 1
-
-            for lv in range(v_cnt):
-                px, py, pz = verts[lv]
-                vert_bytes += struct.pack("<3f", px, py, pz)
-                nx, ny, nz = _norm((vn_acc[lv][0], vn_acc[lv][1], vn_acc[lv][2]))
-                uu, vv = uvs[lv]
-                uv_vn_bytes += struct.pack("<2fI", uu, vv, pack_normal(nx, ny, nz))
-
-            smatseg_entries.append((p_cnt, p_start, v_cnt, v_start, 0, 0, seg_idx))
-            vert_cursor += v_cnt
-
-        total_pgons = pgon_cursor
-        total_verts = vert_cursor
-
-        joint_map = bytes(list(range(self.sjoints)) + list(range(self.sjoints)))
-        seg_bytes = bytearray()
-        for seg_idx, (joint_id, _, _, _) in enumerate(self.segments):
-            # rigid=0, smatseg_cnt=1, smatseg_map = self.sjoints + seg_idx (matches retail armbh.bin)
-            seg_bytes += struct.pack("<I4B12s", 0, joint_id, 1, self.sjoints + seg_idx, 0, b"\x00" * 12)
-
-        tex_raw = self.tex_name.encode("ascii")[:15].ljust(16, b"\x00")
-        smatr_bytes = tex_raw + struct.pack("<2IBBH3I", 0, 0, 0, n_segs, 0, total_pgons, total_verts, 0)
-
-        smatseg_bytes = bytearray()
-        for ent in smatseg_entries:
-            smatseg_bytes += struct.pack("<4HI2H", *ent)
-
-        off_jmap = 0x48
-        off_segs = off_jmap + len(joint_map)
-        off_smatrs = off_segs + len(seg_bytes)
-        off_smatsegs = off_smatrs + len(smatr_bytes)
-        off_pgons = off_smatsegs + len(smatseg_bytes)
-        off_pnorms = off_pgons + len(pgon_bytes)
-        off_verts = off_pnorms + len(pnorm_bytes)
-        off_uv_vn = off_verts + len(vert_bytes)
-        off_weights = off_uv_vn + len(uv_vn_bytes)
-
-        hdr = struct.pack(
-            "<4s4I4B2HI10I",
-            b"LGMM",
-            1,
-            0,
-            0,
-            0,
-            0,
-            n_segs,
-            n_smatrs,
-            self.sjoints,
-            total_pgons,
-            total_verts,
-            0,  # weights = 0 (rigid segments)
-            off_jmap,
-            off_segs,
-            off_smatrs,
-            off_smatsegs,
-            off_pgons,
-            off_pnorms,
-            off_verts,
-            off_uv_vn,
-            off_weights,
-            0,
-        )
-        return bytes(hdr + joint_map + seg_bytes + smatr_bytes + smatseg_bytes + pgon_bytes + pnorm_bytes + vert_bytes + uv_vn_bytes)
-
-
-def _ortho_frame(axis: Vec3) -> tuple[Vec3, Vec3, Vec3]:
-    fwd = _norm(axis)
-    world_up = (0.0, 0.0, 1.0) if abs(fwd[2]) < 0.9 else (1.0, 0.0, 0.0)
-    side = _norm(_cross(fwd, world_up))
-    up = _norm(_cross(side, fwd))
-    return fwd, side, up
-
-
-def _ellipse_ring(center: Vec3, side: Vec3, up: Vec3, r_side: float, r_up: float, sides: int = 8) -> list[Vec3]:
-    ring: list[Vec3] = []
-    for i in range(sides):
-        ang = (2.0 * math.pi * i) / sides
-        off = _add(_scale(side, math.cos(ang) * r_side), _scale(up, math.sin(ang) * r_up))
-        ring.append(_add(center, off))
-    return ring
-
-
-def build_lantern_arm() -> bytes:
-    """Build a clean-room rigid two-segment LGMM v1 sleeved forearm + gloved hand gripping the lantern strap."""
-    b = LgmmV1Builder(tex_name="aelarm.png", sjoints=5)
-
-    # Segment 0 (joint 2: elbow -> wrist) along seg1
-    seg1_vec = (0.351 * 0.9585, -0.933 * 0.9585, -0.076 * 0.9585)
-    _, s1_side, s1_up = _ortho_frame(seg1_vec)
-    forearm = b.add_segment(joint_id=2)
-
-    # Dark cloth thief sleeve (t = 0.0 -> 0.72), V in [0.04..0.46]
-    sleeve_ts = [0.0, 0.36, 0.72]
-    sleeve_rs = [(0.145, 0.140), (0.130, 0.125), (0.115, 0.110)]
-    sleeve_rings = [_ellipse_ring(_scale(seg1_vec, t), s1_side, s1_up, rs, ru, sides=8) for t, (rs, ru) in zip(sleeve_ts, sleeve_rs)]
-    b.add_tube_chain(forearm, sleeve_rings, [0.04, 0.25, 0.46], cap_start=True, cap_end=False)
-
-    # Slightly flared stitched leather bracer/cuff overlapping past the wrist (t = 0.70 -> 1.04), V in [0.54..0.96]
-    cuff_ts = [0.70, 0.88, 1.04]
-    cuff_rs = [(0.128, 0.122), (0.120, 0.114), (0.108, 0.100)]
-    cuff_rings = [_ellipse_ring(_scale(seg1_vec, t), s1_side, s1_up, rs, ru, sides=8) for t, (rs, ru) in zip(cuff_ts, cuff_rs)]
-    b.add_tube_chain(forearm, cuff_rings, [0.54, 0.76, 0.96], cap_start=True, cap_end=True)
-
-    # Segment 1 (joint 3: wrist -> fingers) along seg2
-    seg2_vec = (0.377 * 0.7416, -0.925 * 0.7416, -0.047 * 0.7416)
-    f_fwd, f_side, f_up = _ortho_frame(seg2_vec)
-    seg2_len = math.sqrt(_dot(seg2_vec, seg2_vec))
-    hand = b.add_segment(joint_id=3)
-
-    # Gloved wrist collar + flattened palm (t = -0.04 -> 0.72), V in [0.54..0.96]
-    palm_specs = [
-        (-0.04, 0.092, 0.072, 0.0),
-        (0.24, 0.105, 0.074, 0.0),
-        (0.52, 0.110, 0.068, 0.0),
-        (0.72, 0.102, 0.060, -0.008),
-    ]
-    palm_rings = [
-        _ellipse_ring(_add(_scale(seg2_vec, t), _scale(f_up, zoff)), f_side, f_up, rs, ru, sides=8)
-        for t, rs, ru, zoff in palm_specs
-    ]
-    b.add_tube_chain(hand, palm_rings, [0.54, 0.68, 0.82, 0.96], cap_start=True, cap_end=True)
-
-    # Four curled gloved fingers arching from palm (t = 0.70) around the grip loop at seg2_len (t = 1.00)
-    finger_offsets = [-0.072, -0.024, 0.024, 0.070]
-    finger_radii = [0.021, 0.022, 0.021, 0.018]
-    for f_off, f_rad in zip(finger_offsets, finger_radii):
-        ctrl = [
-            (0.68 * seg2_len, f_off, 0.012),
-            (0.88 * seg2_len, f_off, 0.056),
-            (1.06 * seg2_len, f_off, 0.042),
-            (1.08 * seg2_len, f_off, -0.022),
-            (0.94 * seg2_len, f_off, -0.054),
-        ]
-        rings: list[list[Vec3]] = []
-        for idx, (c_f, c_s, c_u) in enumerate(ctrl):
-            center = _add(_add(_scale(f_fwd, c_f), _scale(f_side, c_s)), _scale(f_up, c_u))
-            if idx == 0:
-                tang = (ctrl[1][0] - c_f, ctrl[1][1] - c_s, ctrl[1][2] - c_u)
-            elif idx == len(ctrl) - 1:
-                tang = (c_f - ctrl[-2][0], c_s - ctrl[-2][1], c_u - ctrl[-2][2])
-            else:
-                tang = (ctrl[idx + 1][0] - ctrl[idx - 1][0], ctrl[idx + 1][1] - ctrl[idx - 1][1], ctrl[idx + 1][2] - ctrl[idx - 1][2])
-            t_vec = _norm(_add(_add(_scale(f_fwd, tang[0]), _scale(f_side, tang[1])), _scale(f_up, tang[2])))
-            _, r_u, r_v = _ortho_frame(t_vec)
-            rad = f_rad * (1.0 - 0.12 * (idx / (len(ctrl) - 1)))
-            rings.append(_ellipse_ring(center, r_u, r_v, rad, rad * 0.92, sides=6))
-        b.add_tube_chain(hand, rings, [0.56, 0.66, 0.76, 0.86, 0.95], cap_start=True, cap_end=True)
-
-    # Curled gloved thumb arching from inner palm (t = 0.35) to meet forefinger near t = 0.88
-    thumb_ctrl = [
-        (0.35 * seg2_len, -0.088, -0.015),
-        (0.56 * seg2_len, -0.118, -0.036),
-        (0.76 * seg2_len, -0.104, -0.062),
-        (0.88 * seg2_len, -0.066, -0.068),
-    ]
-    thumb_rings: list[list[Vec3]] = []
-    for idx, (c_f, c_s, c_u) in enumerate(thumb_ctrl):
-        center = _add(_add(_scale(f_fwd, c_f), _scale(f_side, c_s)), _scale(f_up, c_u))
-        if idx == 0:
-            tang = (thumb_ctrl[1][0] - c_f, thumb_ctrl[1][1] - c_s, thumb_ctrl[1][2] - c_u)
-        elif idx == len(thumb_ctrl) - 1:
-            tang = (c_f - thumb_ctrl[-2][0], c_s - thumb_ctrl[-2][1], c_u - thumb_ctrl[-2][2])
-        else:
-            tang = (
-                thumb_ctrl[idx + 1][0] - thumb_ctrl[idx - 1][0],
-                thumb_ctrl[idx + 1][1] - thumb_ctrl[idx - 1][1],
-                thumb_ctrl[idx + 1][2] - thumb_ctrl[idx - 1][2],
-            )
-        t_vec = _norm(_add(_add(_scale(f_fwd, tang[0]), _scale(f_side, tang[1])), _scale(f_up, tang[2])))
-        _, r_u, r_v = _ortho_frame(t_vec)
-        rad = 0.025 * (1.0 - 0.16 * (idx / (len(thumb_ctrl) - 1)))
-        thumb_rings.append(_ellipse_ring(center, r_u, r_v, rad, rad * 0.9, sides=6))
-    b.add_tube_chain(hand, thumb_rings, [0.58, 0.70, 0.82, 0.94], cap_start=True, cap_end=True)
-
-    return b.build()
-
-
 def main() -> None:
     OBJ_DIR.mkdir(parents=True, exist_ok=True)
     MESH_DIR.mkdir(parents=True, exist_ok=True)
@@ -1071,22 +707,15 @@ def main() -> None:
     held_path = OBJ_DIR / "aelanth.bin"
     held_path.write_bytes(held_bytes)
 
-    arm_rgba = make_arm_texture(64)
-    write_png_rgba(MESH_TXT16_DIR / "aelarm.png", 64, 64, arm_rgba)
-    write_png_rgba(MESH_TXT_DIR / "aelarm.png", 64, 64, arm_rgba)
     arm_cal_bytes = build_arm_cal()
-    arm_cal_path = MESH_DIR / "aelarm.cal"
+    arm_cal_path = MESH_DIR / "armbh.cal"
     arm_cal_path.write_bytes(arm_cal_bytes)
-    arm_bin_bytes = build_lantern_arm()
-    arm_bin_path = MESH_DIR / "aelarm.bin"
-    arm_bin_path.write_bytes(arm_bin_bytes)
 
     print(
         f"Built {out_path} ({len(model_bytes)} bytes), "
         f"{held_path} ({len(held_bytes)} bytes), "
-        f"{arm_bin_path} ({len(arm_bin_bytes)} bytes), "
         f"{arm_cal_path} ({len(arm_cal_bytes)} bytes), "
-        f"and {len(textures) + 1} textures."
+        f"and {len(textures)} textures."
     )
 
 

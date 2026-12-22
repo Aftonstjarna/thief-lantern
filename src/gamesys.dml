@@ -11,7 +11,7 @@ CreateArch "Object" "AE_LanternItem"
 		"Resource" "aelant"
 	}
 	+ObjProp "InvType" = Item
-	+ObjProp "InvLimbModel" = aelarm
+	+ObjProp "InvLimbModel" = armbh
 	+ObjProp "WpnExposure" = 0
 	+ObjProp "SwingExpose" = 0
 	+ObjProp "NoDrop" = TRUE
