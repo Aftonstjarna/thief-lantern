@@ -40,7 +40,7 @@ if mcm_registry and mcm_registry.register then
                 var = "ae_lantern_arm",
                 label = "Show Hand & Arm",
                 default = 1,
-                desc = "Show Garrett's hand holding the lantern strap using blackjack arm animations when no weapon is drawn."
+                desc = "Show Garrett's closed-fist arm holding the lantern strap when no weapon is drawn (requires the optional ae_lantern_fist companion mod)."
             },
             {
                 type = "enum",

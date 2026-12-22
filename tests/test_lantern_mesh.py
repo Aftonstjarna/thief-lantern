@@ -11,8 +11,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from build_lantern_mesh import build_arm_cal
 from patch_closed_fist import (
     DIRS_ORIG,
+    FIST_MARKER_NUT,
     G_BLK,
     G_IDLE,
     RAISE_Z,
@@ -163,8 +165,8 @@ class TestLanternMesh(unittest.TestCase):
         self.assertLess(held_min[2], -0.95)
 
     def test_arm_cal_skeleton(self) -> None:
-        self.assertTrue(ARM_CAL_PATH.is_file(), f"Missing {ARM_CAL_PATH}")
-        cal = ARM_CAL_PATH.read_bytes()
+        self.assertFalse(ARM_CAL_PATH.exists(), "Standalone src/mesh/armbh.cal must not be bundled in ae_lantern.kpf")
+        cal = build_arm_cal()
         self.assertEqual(len(cal), 586)
         ver, nt, nl = struct.unpack_from("<III", cal, 0)
         self.assertEqual((ver, nt, nl), (1, 1, 1))
@@ -200,6 +202,7 @@ class TestLanternMesh(unittest.TestCase):
     def test_patch_closed_fist_pmnm(self) -> None:
         # Keep hand joint 3 aligned neutrally with forearm joint 2 (zero wrist twist)
         self.assertEqual(G_BLK[3], G_BLK[2])
+        self.assertIn("g_AELanternFistInstalled", FIST_MARKER_NUT)
         # Synthetic minimal PMNM container with 2 x 56-byte material entries
         omats = 0x3C
         mat_sz = 56

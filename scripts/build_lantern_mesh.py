@@ -7,7 +7,6 @@ Zero external dependencies (Python stdlib only). Outputs:
   - src/obj/txt16/aelant_{ir,br,gl,fl,st}.png
   - src/obj/txt/aelant_{ir,br,gl,fl,st}.png
   - src/obj/txt16/aelant_{gl,fl}.mtl
-  - src/mesh/armbh.cal
 """
 
 from __future__ import annotations
@@ -21,7 +20,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 OBJ_DIR = REPO_ROOT / "src" / "obj"
 TXT16_DIR = OBJ_DIR / "txt16"
 TXT_DIR = OBJ_DIR / "txt"
-MESH_DIR = REPO_ROOT / "src" / "mesh"
 
 MAT_IRON = 0
 MAT_BRASS = 1
@@ -734,7 +732,6 @@ def build_arm_cal() -> bytes:
 
 def main() -> None:
     OBJ_DIR.mkdir(parents=True, exist_ok=True)
-    MESH_DIR.mkdir(parents=True, exist_ok=True)
     textures = {
         "aelant_ir.png": make_iron_texture(64),
         "aelant_br.png": make_brass_texture(64),
@@ -753,14 +750,9 @@ def main() -> None:
     held_path = OBJ_DIR / "aelanth.bin"
     held_path.write_bytes(held_bytes)
 
-    arm_cal_bytes = build_arm_cal()
-    arm_cal_path = MESH_DIR / "armbh.cal"
-    arm_cal_path.write_bytes(arm_cal_bytes)
-
     print(
         f"Built {out_path} ({len(model_bytes)} bytes), "
         f"{held_path} ({len(held_bytes)} bytes), "
-        f"{arm_cal_path} ({len(arm_cal_bytes)} bytes), "
         f"and {len(textures)} textures."
     )
 

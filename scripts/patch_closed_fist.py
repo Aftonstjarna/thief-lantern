@@ -3,8 +3,10 @@
 
 Reads mesh/bjachand.bin read-only from the installed Thief Remastered mods/thiefee.kpf,
 zeroes the ND-blackjack.psd material index_count in the Nightdive PMNM HD mesh chunk
-(matching the zero-count unused-material convention in Nightdive's own armbh.bin), and
-packages the result as mods/ae_lantern_fist.kpf inside a root-extract .zip archive.
+(matching the zero-count unused-material convention in Nightdive's own armbh.bin),
+reposes the arm from ph212203 idle into the neutral-wrist raised Blackjack Block grip,
+and packages mesh/armbh.bin, the matching clean-room mesh/armbh.cal, and the
+sq_scripts/ae_lantern_fist.nut marker inside mods/ae_lantern_fist.kpf.
 
 Zero retail or Nightdive assets are stored in this repository.
 """
@@ -16,11 +18,18 @@ import io
 import json
 import math
 import struct
+import sys
 import zipfile
 from pathlib import Path
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+from build_lantern_mesh import build_arm_cal
+
 ADDON_MOD_NAME = "ae_lantern_fist"
 ADDON_VERSION = "0.1.0-beta.1"
+FIST_MARKER_NUT = 'getroottable().rawset("g_AELanternFistInstalled", true);\n'
 
 # Global bone quaternions (w, x, y, z) under Dark Engine mp_compute_joints
 # (g1 = q1, g2 = q2*g1, g3 = q3*g2*g1; Dark rotation matrix = R(conj(g))):
@@ -284,7 +293,7 @@ def build_fist_addon(thiefee_kpf: Path, out_zip: Path) -> tuple[Path, int, int]:
     patched, zeroed_count = patch_bjachand_bytes(raw_bj)
 
     modinfo = {
-        "name": "Lantern Closed Fist",
+        "title": "Lantern Closed Fist",
         "author": "Aftonstjarna",
         "version": ADDON_VERSION,
         "description": (
@@ -297,6 +306,8 @@ def build_fist_addon(thiefee_kpf: Path, out_zip: Path) -> tuple[Path, int, int]:
     with zipfile.ZipFile(kpf_buf, "w", compression=zipfile.ZIP_STORED) as kpf:
         kpf.writestr("modinfo.json", json.dumps(modinfo, indent=2) + "\n")
         kpf.writestr("mesh/armbh.bin", patched)
+        kpf.writestr("mesh/armbh.cal", build_arm_cal())
+        kpf.writestr("sq_scripts/ae_lantern_fist.nut", FIST_MARKER_NUT)
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     tmp_zip = out_zip.with_name(out_zip.name + ".tmp")

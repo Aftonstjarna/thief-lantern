@@ -13,6 +13,7 @@ if ("g_AELanternOverlay" in getroottable() && g_AELanternOverlay != null) {
 const AEL_PI = 3.141592653589793;
 const AEL_TWO_PI = 6.283185307179586;
 const AEL_DRAW_MS = 280.0;
+const AEL_HAND_SWAP_MS = 220.0;
 const AEL_LUNGE_MS = 420.0;
 const AEL_RELIGHT_REACH = 5.0;        // ~1.52 m in Dark Engine feet
 const AEL_RELIGHT_AIM_COS = 0.90;     // ~25 deg aim cone
@@ -96,6 +97,10 @@ g_AELantern <- {
 	poseHeight = 0.0,
 	poseFrom = 0.0,
 	poseAt = 0,
+	sideY = -0.46,
+	sideFrom = -0.46,
+	sideTarget = -0.46,
+	sideAt = 0,
 	lungeAt = -1,
 	lastPower = -1,
 	lastRadius = -1.0,
@@ -220,6 +225,14 @@ function AEL_CleanupOrphans() {
 	}
 }
 
+function AEL_HasFistAddon() {
+	try {
+		local rt = getroottable();
+		return ("g_AELanternFistInstalled" in rt) && rt.g_AELanternFistInstalled == true;
+	} catch (e) {}
+	return false;
+}
+
 function AEL_IsOurPlyrArm(id) {
 	if (id <= 0 || !Object.Exists(id) || !Property.Possessed(id, "Creature"))
 		return false;
@@ -288,6 +301,7 @@ function AEL_HideViewModel(player = 0) {
 		g_AELantern.viewObj = 0;
 		g_AELantern.viewModelName = "";
 		g_AELantern.viewScale = 0.0;
+		g_AELantern.sideAt = 0;
 	}
 }
 
@@ -630,9 +644,24 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 
 	local curWeapon = AEL_ObjId(DarkUI.InvWeapon());
 	local weaponDrawn = curWeapon > 0;
-	local sideY = weaponDrawn ? 0.58 : -0.58;
+	local targetSideY = weaponDrawn ? 0.56 : -0.46;
+	if (g_AELantern.sideAt == 0) {
+		g_AELantern.sideY = targetSideY;
+		g_AELantern.sideFrom = targetSideY;
+		g_AELantern.sideTarget = targetSideY;
+		g_AELantern.sideAt = now;
+	} else if (fabs(targetSideY - g_AELantern.sideTarget) > 0.01) {
+		g_AELantern.sideFrom = g_AELantern.sideY;
+		g_AELantern.sideTarget = targetSideY;
+		g_AELantern.sideAt = now;
+	}
+	local sideT = AEL_Clamp((now - g_AELantern.sideAt) / AEL_HAND_SWAP_MS, 0.0, 1.0);
+	local sideY = g_AELantern.sideFrom + (g_AELantern.sideTarget - g_AELantern.sideFrom) * AEL_Ease(sideT);
+	g_AELantern.sideY = sideY;
+	local swapDip = (sideT > 0.0 && sideT < 1.0) ? (-0.10 * sin(sideT * AEL_PI)) : 0.0;
 	local dropZ = (1.0 - height) * -0.95;
-	local targetLocal = vector(1.22 + lungeX, sideY + swayY, -0.44 + dropZ + swayZ + lungeZ);
+	local baseZ = weaponDrawn ? -0.44 : -0.46;
+	local targetLocal = vector(1.22 + lungeX, sideY + swayY, baseZ + dropZ + swapDip + swayZ + lungeZ);
 	local worldPos = Camera.CameraToWorld(targetLocal);
 	local delta = worldPos - eye;
 	local dist = sqrt(delta.Dot(delta));
@@ -645,7 +674,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local usingArm = false;
-	local wantArm = g_AELantern.cfgViewModel && g_AELantern.cfgArm && !weaponDrawn && g_AELantern.raised;
+	local wantArm = g_AELantern.cfgViewModel && g_AELantern.cfgArm && AEL_HasFistAddon() && !weaponDrawn && g_AELantern.raised;
 
 	if (weaponDrawn) {
 		AEL_ReleasePlyrArm(player, curWeapon);
@@ -808,6 +837,7 @@ function AEL_Douse(player, now) {
 	local wasLit = g_AELantern.lastPower > 0 && g_AELantern.poseHeight > 0.12;
 	g_AELantern.raised = false;
 	g_AELantern.poseHeight = 0.0;
+	g_AELantern.sideAt = 0;
 	g_AELantern.lungeAt = -1;
 	AEL_HideViewModel(player);
 	AEL_HideLight();
@@ -1378,6 +1408,10 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.lightObj = 0;
 				g_AELantern.raised = false;
 				g_AELantern.poseHeight = 0.0;
+				g_AELantern.sideY = -0.46;
+				g_AELantern.sideFrom = -0.46;
+				g_AELantern.sideTarget = -0.46;
+				g_AELantern.sideAt = 0;
 				g_AELantern.visSaved = null;
 				g_AELantern.finalSamplePending = false;
 				g_AELantern.lastAir = null;
@@ -1410,6 +1444,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 					+ " sel=" + curItem
 					+ " raised=" + (g_AELantern.raised ? "1" : "0")
 					+ " arm=" + g_AELantern.plyrArm
+					+ " fist=" + (AEL_HasFistAddon() ? "1" : "0")
 					+ " own=" + (g_AELantern.plyrArmOwned ? "1" : "0")
 					+ " att=" + (g_AELantern.armAttached ? "1" : "0")
 					+ " mdl=" + mdlName
