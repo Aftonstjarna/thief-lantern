@@ -137,11 +137,11 @@ class TestLanternMesh(unittest.TestCase):
         return bbox_min, bbox_max
 
     def test_lgmd_v4_structure_and_integrity(self) -> None:
-        self._verify_lgmd_v4(MODEL_PATH, max_radius=1.0)
-        held_min, held_max = self._verify_lgmd_v4(HELD_MODEL_PATH, max_radius=1.4)
-        # Grip-anchored held mesh must straddle Z=0 at the strap loop and hang below it
-        self.assertGreaterEqual(held_max[2], 0.0)
-        self.assertLess(held_min[2], -0.9)
+        self._verify_lgmd_v4(MODEL_PATH, max_radius=1.15)
+        held_min, held_max = self._verify_lgmd_v4(HELD_MODEL_PATH, max_radius=1.5)
+        # Grip-anchored held mesh must place the upper strap arch above Z=0 over Garrett's fingers
+        self.assertGreaterEqual(held_max[2], 0.04)
+        self.assertLess(held_min[2], -1.1)
 
     def test_arm_cal_skeleton(self) -> None:
         self.assertTrue(ARM_CAL_PATH.is_file(), f"Missing {ARM_CAL_PATH}")

@@ -38,7 +38,7 @@ MATERIALS = [
 ]
 
 FLAME_CENTER = (0.0, 0.0, -0.02)
-STRAP_GRIP_Z = 0.78
+STRAP_GRIP_Z = 0.86
 
 
 # ---------------------------------------------------------------------------
@@ -603,28 +603,30 @@ def build_streetlamp_lantern(model_name: str = "aelant", z_offset: float = 0.0) 
 
     # 11. Twin vertical leather strap bands rising from buckle collar to the grip loop
     for sx in (-1.0, 1.0):
-        cx = sx * 0.018
+        cx = sx * 0.020
         m.add_frustum(
-            _rect_ring(0.006, 0.018, 0.520, cx=cx),
-            _rect_ring(0.006, 0.018, 0.720, cx=cx),
+            _rect_ring(0.008, 0.022, 0.520, cx=cx),
+            _rect_ring(0.008, 0.022, 0.725, cx=cx),
             MAT_STRAP,
             cap_bot=True,
             cap_top=True,
         )
 
-    # 12. Curved leather hand-grip loop centered around STRAP_GRIP_Z (0.78)
+    # 12. Wide, hand-sized curved leather carry loop centered at STRAP_GRIP_Z (0.86)
     loop_pts: list[Vec3] = []
-    n_seg = 12
+    n_seg = 16
     for i in range(n_seg + 1):
         ang = -math.pi * 0.5 + (2.0 * math.pi * i) / n_seg
-        ly = math.cos(ang) * 0.055
-        lz = STRAP_GRIP_Z + math.sin(ang) * 0.060
+        ly = math.cos(ang) * 0.135
+        lz = STRAP_GRIP_Z + math.sin(ang) * 0.140
         loop_pts.append((0.0, ly, lz))
     for i in range(n_seg):
-        m.add_prism_between(loop_pts[i], loop_pts[i + 1], radius=0.014, mat_idx=MAT_STRAP, sides=4)
+        mid_ang = -math.pi * 0.5 + (2.0 * math.pi * (i + 0.5)) / n_seg
+        rad = 0.030 if 0.35 * math.pi <= mid_ang <= 0.65 * math.pi else 0.024
+        m.add_prism_between(loop_pts[i], loop_pts[i + 1], radius=rad, mat_idx=MAT_STRAP, sides=6)
 
     # 13. Small brass keeper ring where the strap bands meet the bottom of the grip loop
-    m.add_frustum(_rect_ring(0.028, 0.024, 0.710), _rect_ring(0.028, 0.024, 0.736), MAT_BRASS, cap_bot=True, cap_top=True)
+    m.add_frustum(_rect_ring(0.032, 0.028, 0.710), _rect_ring(0.032, 0.028, 0.740), MAT_BRASS, cap_bot=True, cap_top=True)
 
     if z_offset != 0.0:
         m.pts = [(p[0], p[1], p[2] + z_offset) for p in m.pts]
@@ -650,10 +652,10 @@ def write_materials() -> None:
 
 def build_arm_cal() -> bytes:
     """Build a 586-byte CAL v1 PlayerArm skeleton raised into the right-hand lantern-holding position."""
-    # Baseline vanilla shoulder (+0.276, -0.583, +1.471) raised by (-0.55, +1.00, +1.65)
-    # so Garrett's native armbh forearm enters from the bottom-right and the hanging
-    # lantern sits cleanly inside the lower-right 16:9 viewport.
-    shoulder = (-0.274, 0.417, 3.121)
+    # Push native armbh forward to natural arm's-length distance so the hand and bracer
+    # stay properly proportioned and clear the camera lens during draw, with the hand
+    # and hanging lantern framed cleanly in the lower-right 16:9 viewport.
+    shoulder = (0.380, 0.160, 2.850)
     seg_dirs = [
         _norm((-0.261, -0.946, -0.193)),
         _norm((0.351, -0.933, -0.076)),
@@ -703,7 +705,7 @@ def main() -> None:
     model_bytes = build_streetlamp_lantern("aelant", z_offset=0.0)
     out_path = OBJ_DIR / "aelant.bin"
     out_path.write_bytes(model_bytes)
-    held_bytes = build_streetlamp_lantern("aelanth", z_offset=-STRAP_GRIP_Z)
+    held_bytes = build_streetlamp_lantern("aelanth", z_offset=-(STRAP_GRIP_Z + 0.08))
     held_path = OBJ_DIR / "aelanth.bin"
     held_path.write_bytes(held_bytes)
 

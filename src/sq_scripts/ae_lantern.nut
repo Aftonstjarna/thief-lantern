@@ -31,7 +31,7 @@ const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
 
 // Handheld model presets: [standaloneModel, heldAttachedModel, uniformScale, standaloneFlameZ, attachedFlameZ]
 g_AEL_Models <- [
-	["aelant",  "aelanth", 0.52, -0.011, -0.416],
+	["aelant",  "aelanth", 0.58, -0.011, -0.557],
 	["lantern", "lantern", 0.48,  0.00,  -0.05],
 	["roblant", "roblant", 0.44,  0.02,  -0.04],
 	["hlamp",   "hlamp",   0.36, -0.04,  -0.06]
@@ -644,7 +644,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		local arm = AEL_EnsurePlyrArm(player);
 		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, now)) {
 			usingArm = true;
-			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 350) {
+			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 800) {
 				g_AELantern.armDiagLogged = true;
 				try {
 					print("[AELantern] Pose eye=" + eye
