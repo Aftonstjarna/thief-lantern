@@ -1,4 +1,5 @@
 DML1
+#script "Squirrel"
 
 CreateArch "Object" "AE_LanternItem"
 {

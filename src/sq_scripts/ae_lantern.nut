@@ -15,8 +15,8 @@ const AEL_TWO_PI = 6.283185307179586;
 const AEL_DRAW_MS = 280.0;
 const AEL_HAND_SWAP_MS = 220.0;
 const AEL_LUNGE_MS = 420.0;
-const AEL_RELIGHT_REACH = 5.0;        // ~1.52 m in Dark Engine feet
-const AEL_RELIGHT_AIM_COS = 0.90;     // ~25 deg aim cone
+const AEL_RELIGHT_REACH = 6.0;        // ~1.83 m in Dark Engine feet
+const AEL_RELIGHT_AIM_COS = 0.85;     // ~31.8 deg aim cone
 const AEL_BASE_RADIUS = 32.0;
 const AEL_BASE_POWER = 165.0;
 const AEL_ITEM_ARCH = "AE_LanternItem";
@@ -124,7 +124,7 @@ g_AELantern <- {
 	// Underwater & relight state
 	lastAir = null,
 	submerged = false,
-	lastIgniteAt = -1.0,
+	lastIgniteAt = -1,
 	relightPool = null,
 	relightRefreshAt = 0,
 	fireStimId = 0,
@@ -1206,7 +1206,13 @@ function AEL_ClearLOS(player, o, eye, pt) {
 	local occ = object();
 	if (Engine.PortalRaycast(eye, pt, hit)) return false;
 	if (!Engine.ObjRaycast(eye, pt, hit, occ, 0, 2, player, null)) return true;
-	return AEL_ObjId(occ) == o;
+	local occId = AEL_ObjId(occ);
+	return occId == o
+		|| occId == g_AELantern.viewObj
+		|| occId == g_AELantern.lightObj
+		|| occId == g_AELantern.flameObj
+		|| occId == g_AELantern.carried
+		|| occId == g_AELantern.plyrArm;
 }
 
 function AEL_RefreshRelightPool(now) {
@@ -1244,8 +1250,10 @@ function AEL_RefreshRelightPool(now) {
 }
 
 function AEL_TryRelight(player, now) {
-	if (!g_AELantern.cfgRelight || !g_AELantern.raised || g_AELantern.poseHeight < 0.7)
+	if (!g_AELantern.cfgRelight || !g_AELantern.raised || g_AELantern.poseHeight < 0.7) {
+		print("[AELantern] Relight skip cfg=" + (g_AELantern.cfgRelight ? "1" : "0") + " raised=" + (g_AELantern.raised ? "1" : "0") + " h=" + g_AELantern.poseHeight + "\n");
 		return false;
+	}
 	if (g_AELantern.relightPool == null || now >= g_AELantern.relightRefreshAt)
 		AEL_RefreshRelightPool(now);
 
@@ -1254,13 +1262,20 @@ function AEL_TryRelight(player, now) {
 	local reach2 = AEL_RELIGHT_REACH * AEL_RELIGHT_REACH;
 	local bestDot = AEL_RELIGHT_AIM_COS;
 	local bestId = 0;
+	local unlitCount = 0;
+	local nearId = 0;
+	local nearD2 = 1.0e9;
+	local nearDot = -2.0;
+	local nearReason = "none";
 
 	foreach (o in g_AELantern.relightPool) {
 		if (!Object.Exists(o) || !AEL_Unlit(o)) continue;
+		unlitCount++;
 		local pt = AEL_TargetSpot(o);
 		local d = pt - eye;
 		local d2 = d.Dot(d);
 		if (d2 < 0.01) continue;
+		local dot = fwd.Dot(d) / sqrt(d2);
 		local distOk = d2 <= reach2;
 		if (!distOk && AEL_IsHearth(o) && pt.z < eye.z) {
 			local waist = Object.Position(player).z;
@@ -1268,24 +1283,49 @@ function AEL_TryRelight(player, now) {
 			local g = pt - origin;
 			distOk = g.Dot(g) <= reach2;
 		}
-		if (!distOk) continue;
-		local dot = fwd.Dot(d) / sqrt(d2);
-		if (dot < bestDot) continue;
-		if (!Property.Possessed(o, "AnimLight")) {
-			if (!AEL_PlainCandle(o)) continue;
-		} else if (!AEL_AcceptsFire(o) && !AEL_HearthReady(o)) {
+		if (!distOk && d.z > 0.0) {
+			local torchArch = AEL_ObjId(Object.Named("Torch"));
+			if (torchArch < 0 && Object.InheritsFrom(o, torchArch)) {
+				local foot = Object.ObjectToWorld(o, vector(0.0, 0.0, -1.20)) - eye;
+				distOk = foot.Dot(foot) <= reach2;
+			}
+		}
+		if (!distOk) {
+			if (d2 < nearD2) { nearId = o; nearD2 = d2; nearDot = dot; nearReason = "dist"; }
 			continue;
 		}
-		if (!AEL_ClearLOS(player, o, eye, pt)) continue;
+		if (dot < bestDot) {
+			if (d2 < nearD2) { nearId = o; nearD2 = d2; nearDot = dot; nearReason = "aim"; }
+			continue;
+		}
+		if (!Property.Possessed(o, "AnimLight")) {
+			if (!AEL_PlainCandle(o)) {
+				if (d2 < nearD2) { nearId = o; nearD2 = d2; nearDot = dot; nearReason = "candle"; }
+				continue;
+			}
+		} else if (!AEL_AcceptsFire(o) && !AEL_HearthReady(o)) {
+			if (d2 < nearD2) { nearId = o; nearD2 = d2; nearDot = dot; nearReason = "fire"; }
+			continue;
+		}
+		if (!AEL_ClearLOS(player, o, eye, pt)) {
+			if (d2 < nearD2) { nearId = o; nearD2 = d2; nearDot = dot; nearReason = "los"; }
+			continue;
+		}
 		bestDot = dot;
 		bestId = o;
 	}
 
-	if (bestId <= 0) return false;
+	if (bestId <= 0) {
+		local nd = nearId > 0 ? sqrt(nearD2) : -1.0;
+		print("[AELantern] Relight miss pool=" + g_AELantern.relightPool.len() + " unlit=" + unlitCount + " near=" + nearId + " d=" + nd + " dot=" + nearDot + " why=" + nearReason + "\n");
+		return false;
+	}
 	g_AELantern.lungeAt = now;
 
 	if (!Property.Possessed(bestId, "AnimLight")) {
-		return AEL_AddCandleFlame(bestId);
+		local ok = AEL_AddCandleFlame(bestId);
+		print("[AELantern] Relight candle=" + bestId + " ok=" + (ok ? "1" : "0") + "\n");
+		return ok;
 	}
 	if (AEL_IsHearth(bestId) && (g_AELantern.fireStimId >= 0 || !Link.GetOne("StimSensor", bestId, g_AELantern.fireStimId))) {
 		Property.Remove(bestId, "DeathStage");
@@ -1306,13 +1346,16 @@ function AEL_TryRelight(player, now) {
 		if (!AEL_Unlit(bestId)) {
 			if (AEL_ObjId(Object.Named("FlameHeatSource")) < 0 && !Object.HasMetaProperty(bestId, "FlameHeatSource"))
 				Object.AddMetaProperty(bestId, "FlameHeatSource");
+			print("[AELantern] Relight hearth=" + bestId + " ok=1\n");
 			return true;
 		}
 		Property.Set(bestId, "HasRefs", "", 0);
 		Property.Set(bestId, "DeathStage", "", 4);
+		print("[AELantern] Relight hearth=" + bestId + " ok=0\n");
 		return false;
 	}
 	ActReact.Stimulate(bestId, g_AELantern.fireStimId, 1.0, player);
+	print("[AELantern] Relight firestim=" + bestId + " stim=" + g_AELantern.fireStimId + "\n");
 	return true;
 }
 
@@ -1406,17 +1449,47 @@ function AEL_Tick(player, now) {
 // Inventory item script (Use Item button relight trigger)
 // ---------------------------------------------------------------------------
 
+function AEL_RequestIgnite(sourceTag) {
+	if (Camera.IsRemote()) return;
+	local now = Engine.SimTime();
+	if (g_AELantern.lastIgniteAt >= 0 && now >= g_AELantern.lastIgniteAt && now - g_AELantern.lastIgniteAt < 250)
+		return;
+	g_AELantern.lastIgniteAt = now;
+	print("[AELantern] Ignite requested via " + sourceTag + "\n");
+	Debug.Command("set", "ae_lantern_ignite 1");
+}
+
 class AELanternItem extends SqRootScript {
-	function OnFrobInvBegin() {
-		local now = GetTime();
-		if (g_AELantern.lastIgniteAt >= 0.0 && now >= g_AELantern.lastIgniteAt && now - g_AELantern.lastIgniteAt < 0.25)
-			return;
+	function _IsSelectedLantern() {
 		local selfId = AEL_ObjId(self);
 		local itemId = AEL_ObjId(DarkUI.InvItem());
-		if (selfId > 0 && selfId == itemId && !Camera.IsRemote()) {
-			g_AELantern.lastIgniteAt = now;
-			Debug.Command("set", "ae_lantern_ignite 1");
-		}
+		return selfId > 0 && selfId == itemId;
+	}
+
+	function _IsAborted() {
+		local aborted = false;
+		try { aborted = message().Abort != 0; } catch (e) {}
+		return aborted;
+	}
+
+	function OnFrobInvBegin() {
+		if (_IsSelectedLantern())
+			AEL_RequestIgnite("FrobInvBegin");
+	}
+
+	function OnFrobInvEnd() {
+		if (_IsSelectedLantern() && !_IsAborted())
+			AEL_RequestIgnite("FrobInvEnd");
+	}
+
+	function OnFrobToolBegin() {
+		if (_IsSelectedLantern())
+			AEL_RequestIgnite("FrobToolBegin");
+	}
+
+	function OnFrobToolEnd() {
+		if (_IsSelectedLantern() && !_IsAborted())
+			AEL_RequestIgnite("FrobToolEnd");
 	}
 }
 
@@ -1494,6 +1567,16 @@ class AELanternPlayer extends SqRootScript {
 			try { AEL_UpdateHeldAndLight(AEL_ObjId(self), Engine.SimTime(), g_AELantern.poseHeight); } catch (e) {}
 		}
 	}
+
+	function OnStartWindup() {
+		if (g_AELantern.raised && g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0)
+			AEL_RequestIgnite("MainhandAttack");
+	}
+
+	function OnStartAttack() {
+		if (g_AELantern.raised && g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0)
+			AEL_RequestIgnite("MainhandAttack");
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1541,6 +1624,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.visSaved = null;
 				g_AELantern.finalSamplePending = false;
 				g_AELantern.lastAir = null;
+				g_AELantern.lastIgniteAt = -1;
 				g_AELantern.relightPool = null;
 				g_AELantern.lastCfgPoll = -1;
 				g_AELantern.lastError = "";
