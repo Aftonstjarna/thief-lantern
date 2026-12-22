@@ -24,7 +24,7 @@ const AEL_LIGHT_NAME = "AE_LanternLight";
 const AEL_VIEW_NAME = "AE_LanternView";
 const AEL_ARM_NAME = "AE_LanternArmObj";
 const AEL_WICK_PREFIX = "AE_LantWick_";
-const AEL_ARM_MODEL = "armbh";
+const AEL_ARM_MODEL = "aelarm";
 const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
 const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
@@ -87,6 +87,7 @@ g_AELantern <- {
 	plyrArm = 0,
 	attachLink = 0,
 	armAttached = false,
+	armAttachedAt = -1,
 	armDiagLogged = false,
 	lightObj = 0,
 	raised = false,
@@ -252,6 +253,7 @@ function AEL_DetachViewFromArm() {
 		try { Property.Set(g_AELantern.viewObj, "HasRefs", "", 1); } catch (e) {}
 	}
 	g_AELantern.armAttached = false;
+	g_AELantern.armAttachedAt = -1;
 	g_AELantern.armDiagLogged = false;
 }
 
@@ -475,7 +477,7 @@ function AEL_EnsurePlyrArm(player) {
 	return 0;
 }
 
-function AEL_EnsureDetailAttach(arm, lungeX, lungeZ) {
+function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, now) {
 	if (arm <= 0 || g_AELantern.viewObj <= 0 ||
 		!Object.Exists(arm) || !Object.Exists(g_AELantern.viewObj))
 		return false;
@@ -504,6 +506,7 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ) {
 			LinkTools.LinkSetData(l, "Flags", AEL_DET_FLAGS);
 			g_AELantern.attachLink = l;
 			g_AELantern.armAttached = true;
+			g_AELantern.armAttachedAt = now;
 			print("[AELantern] DetailAttached view=" + g_AELantern.viewObj + " -> PlyrArm=" + arm + " joint=" + AEL_ATTACH_JOINT + " flags=" + AEL_DET_FLAGS + "\n");
 		} catch (e) {
 			g_AELantern.lastError = "att:" + e;
@@ -511,6 +514,8 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ) {
 		}
 	} else {
 		g_AELantern.attachLink = l;
+		if (!g_AELantern.armAttached)
+			g_AELantern.armAttachedAt = now;
 		g_AELantern.armAttached = true;
 	}
 	try {
@@ -637,9 +642,9 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		AEL_ReleasePlyrArm(player, curWeapon);
 	} else if (wantArm) {
 		local arm = AEL_EnsurePlyrArm(player);
-		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ)) {
+		if (arm > 0 && AEL_EnsureViewModel(eye, true) && AEL_EnsureDetailAttach(arm, lungeX, lungeZ, now)) {
 			usingArm = true;
-			if (height > 0.5 && !g_AELantern.armDiagLogged) {
+			if (!g_AELantern.armDiagLogged && g_AELantern.armAttachedAt >= 0 && now >= g_AELantern.armAttachedAt + 350) {
 				g_AELantern.armDiagLogged = true;
 				try {
 					print("[AELantern] Pose eye=" + eye
@@ -1357,6 +1362,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.plyrArm = 0;
 				g_AELantern.attachLink = 0;
 				g_AELantern.armAttached = false;
+				g_AELantern.armAttachedAt = -1;
 				g_AELantern.armDiagLogged = false;
 				g_AELantern.lightObj = 0;
 				g_AELantern.raised = false;
