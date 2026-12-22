@@ -158,6 +158,15 @@ if mcm_registry and mcm_registry.register then
                 label = "Relight Unlit Flames",
                 default = 1,
                 desc = "Press the weapon button while holding the lantern to relight nearby extinguished torches, hearths, and candles."
+            },
+
+            { type = "header", label = "Diagnostics" },
+            {
+                type = "bool",
+                var = "ae_lantern_debug",
+                label = "Show Diagnostics",
+                default = 0,
+                desc = "Show live lantern status and error text in the top-left corner."
             }
         }
     })
