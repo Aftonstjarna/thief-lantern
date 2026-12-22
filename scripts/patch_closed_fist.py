@@ -48,7 +48,7 @@ DIRS_ORIG = (
     (0.209876, -0.973056, -0.095398),
 )
 SEG_LENS = (0.9575, 0.9585, 0.2621)
-RAISE_Z = 0.72
+RAISE_Z = 1.06
 
 
 def _add(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:

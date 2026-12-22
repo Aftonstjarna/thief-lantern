@@ -160,7 +160,7 @@ class TestLanternMesh(unittest.TestCase):
         held_min, held_max = self._verify_lgmd_v4(HELD_MODEL_PATH, max_radius=1.5)
         # Grip-anchored held mesh seats the top strap pad flush on Garrett's fingers
         self.assertTrue(0.0 <= held_max[2] <= 0.05)
-        self.assertLess(held_min[2], -1.1)
+        self.assertLess(held_min[2], -0.95)
 
     def test_arm_cal_skeleton(self) -> None:
         self.assertTrue(ARM_CAL_PATH.is_file(), f"Missing {ARM_CAL_PATH}")
@@ -174,7 +174,7 @@ class TestLanternMesh(unittest.TestCase):
         self.assertTrue(all(math.isfinite(c) for c in shoulder))
         self.assertAlmostEqual(shoulder[0], 0.2763, places=3)
         self.assertAlmostEqual(shoulder[1], -0.5833, places=3)
-        self.assertTrue(2.0 < shoulder[2] < 2.25)
+        self.assertTrue(2.4 < shoulder[2] < 2.65)
         nseg = struct.unpack_from("<I", cal, 280 + 8)[0]
         self.assertEqual(nseg, 3)
         seg_dirs = [struct.unpack_from("<3f", cal, 280 + 46 + i * 12) for i in range(nseg)]

@@ -537,7 +537,11 @@ def _rect_ring(hx: float, hy: float, z: float, cx: float = 0.0, cy: float = 0.0)
     ]
 
 
-def build_streetlamp_lantern(model_name: str = "aelant", z_offset: float = 0.0) -> bytes:
+def build_streetlamp_lantern(
+    model_name: str = "aelant",
+    z_offset: float = 0.0,
+    compact_strap: bool = False,
+) -> bytes:
     """Build a Victorian four-sided streetlamp head chopped off at the neck collar with a leather strap."""
     m = Lgmv4Builder(model_name)
     m.vhots.append((1, FLAME_CENTER))
@@ -596,42 +600,76 @@ def build_streetlamp_lantern(model_name: str = "aelant", z_offset: float = 0.0) 
     for i in range(len(ring_pts) - 1):
         m.add_prism_between(ring_pts[i], ring_pts[i + 1], radius=0.011, mat_idx=MAT_BRASS, sides=4)
 
-    # 10. Brass clasp / buckle collar + twin rivets linking the apex ring to the leather strap
-    m.add_frustum(_rect_ring(0.026, 0.026, 0.485), _rect_ring(0.028, 0.028, 0.535), MAT_BRASS, cap_bot=True, cap_top=True)
-    for sx in (-1.0, 1.0):
-        m.add_prism_between((sx * 0.026, 0.0, 0.510), (sx * 0.036, 0.0, 0.510), radius=0.008, mat_idx=MAT_IRON, sides=4)
+    if compact_strap:
+        # Compact buckle, short strap, and snug carry loop sized for attachedScale = 1.08
+        m.add_frustum(_rect_ring(0.022, 0.022, 0.480), _rect_ring(0.024, 0.024, 0.515), MAT_BRASS, cap_bot=True, cap_top=True)
+        for sx in (-1.0, 1.0):
+            m.add_prism_between((sx * 0.022, 0.0, 0.498), (sx * 0.030, 0.0, 0.498), radius=0.006, mat_idx=MAT_IRON, sides=4)
+        for sx in (-1.0, 1.0):
+            cx = sx * 0.014
+            m.add_frustum(
+                _rect_ring(0.006, 0.016, 0.505, cx=cx),
+                _rect_ring(0.006, 0.016, 0.553, cx=cx),
+                MAT_STRAP,
+                cap_bot=True,
+                cap_top=True,
+            )
+        grip_z = 0.595
+        loop_h_rad = 0.062
+        loop_v_rad = loop_h_rad * 0.92
+        loop_pts: list[Vec3] = []
+        n_seg = 16
+        cos30 = math.cos(math.radians(30.0))
+        sin30 = math.sin(math.radians(30.0))
+        for i in range(n_seg + 1):
+            ang = -math.pi * 0.5 + (2.0 * math.pi * i) / n_seg
+            h = math.cos(ang) * loop_h_rad
+            lx = -h * sin30
+            ly = h * cos30
+            lz = grip_z + math.sin(ang) * loop_v_rad
+            loop_pts.append((lx, ly, lz))
+        for i in range(n_seg):
+            mid_ang = -math.pi * 0.5 + (2.0 * math.pi * (i + 0.5)) / n_seg
+            rad = 0.017 if 0.35 * math.pi <= mid_ang <= 0.65 * math.pi else 0.013
+            m.add_prism_between(loop_pts[i], loop_pts[i + 1], radius=rad, mat_idx=MAT_STRAP, sides=6)
+        m.add_frustum(_rect_ring(0.022, 0.020, 0.528), _rect_ring(0.022, 0.020, 0.553), MAT_BRASS, cap_bot=True, cap_top=True)
+    else:
+        # 10. Brass clasp / buckle collar + twin rivets linking the apex ring to the leather strap
+        m.add_frustum(_rect_ring(0.026, 0.026, 0.485), _rect_ring(0.028, 0.028, 0.535), MAT_BRASS, cap_bot=True, cap_top=True)
+        for sx in (-1.0, 1.0):
+            m.add_prism_between((sx * 0.026, 0.0, 0.510), (sx * 0.036, 0.0, 0.510), radius=0.008, mat_idx=MAT_IRON, sides=4)
 
-    # 11. Twin vertical leather strap bands rising from buckle collar to the grip loop
-    for sx in (-1.0, 1.0):
-        cx = sx * 0.020
-        m.add_frustum(
-            _rect_ring(0.008, 0.022, 0.520, cx=cx),
-            _rect_ring(0.008, 0.022, 0.680, cx=cx),
-            MAT_STRAP,
-            cap_bot=True,
-            cap_top=True,
-        )
+        # 11. Twin vertical leather strap bands rising from buckle collar to the grip loop
+        for sx in (-1.0, 1.0):
+            cx = sx * 0.020
+            m.add_frustum(
+                _rect_ring(0.008, 0.022, 0.520, cx=cx),
+                _rect_ring(0.008, 0.022, 0.680, cx=cx),
+                MAT_STRAP,
+                cap_bot=True,
+                cap_top=True,
+            )
 
-    # 12. Tight leather carry loop centered at STRAP_GRIP_Z (0.78), rotated +30 deg around Z
-    # so it seats perpendicular across Garrett's fingers with the top pad flush on them.
-    loop_pts: list[Vec3] = []
-    n_seg = 16
-    cos30 = math.cos(math.radians(30.0))
-    sin30 = math.sin(math.radians(30.0))
-    for i in range(n_seg + 1):
-        ang = -math.pi * 0.5 + (2.0 * math.pi * i) / n_seg
-        h = math.cos(ang) * 0.115
-        lx = -h * sin30
-        ly = h * cos30
-        lz = STRAP_GRIP_Z + math.sin(ang) * 0.105
-        loop_pts.append((lx, ly, lz))
-    for i in range(n_seg):
-        mid_ang = -math.pi * 0.5 + (2.0 * math.pi * (i + 0.5)) / n_seg
-        rad = 0.028 if 0.35 * math.pi <= mid_ang <= 0.65 * math.pi else 0.022
-        m.add_prism_between(loop_pts[i], loop_pts[i + 1], radius=rad, mat_idx=MAT_STRAP, sides=6)
+        # 12. Tight leather carry loop centered at STRAP_GRIP_Z (0.78), rotated +30 deg around Z
+        # so it seats perpendicular across Garrett's fingers with the top pad flush on them.
+        loop_pts = []
+        n_seg = 16
+        cos30 = math.cos(math.radians(30.0))
+        sin30 = math.sin(math.radians(30.0))
+        for i in range(n_seg + 1):
+            ang = -math.pi * 0.5 + (2.0 * math.pi * i) / n_seg
+            h = math.cos(ang) * 0.115
+            lx = -h * sin30
+            ly = h * cos30
+            lz = STRAP_GRIP_Z + math.sin(ang) * 0.105
+            loop_pts.append((lx, ly, lz))
+        for i in range(n_seg):
+            mid_ang = -math.pi * 0.5 + (2.0 * math.pi * (i + 0.5)) / n_seg
+            rad = 0.028 if 0.35 * math.pi <= mid_ang <= 0.65 * math.pi else 0.022
+            m.add_prism_between(loop_pts[i], loop_pts[i + 1], radius=rad, mat_idx=MAT_STRAP, sides=6)
 
-    # 13. Small brass keeper ring where the strap bands meet the bottom of the grip loop
-    m.add_frustum(_rect_ring(0.032, 0.028, 0.665), _rect_ring(0.032, 0.028, 0.695), MAT_BRASS, cap_bot=True, cap_top=True)
+        # 13. Small brass keeper ring where the strap bands meet the bottom of the grip loop
+        m.add_frustum(_rect_ring(0.032, 0.028, 0.665), _rect_ring(0.032, 0.028, 0.695), MAT_BRASS, cap_bot=True, cap_top=True)
 
     if z_offset != 0.0:
         m.pts = [(p[0], p[1], p[2] + z_offset) for p in m.pts]
@@ -659,9 +697,9 @@ def build_arm_cal() -> bytes:
     """Build a 586-byte CAL v1 PlayerArm skeleton pre-aligned from ph212203 idle to neutral-wrist GBMID."""
     # Pre-rotate seg_dirs by ph212203 -> neutral-wrist GBMID (hand joint 3 aligned
     # with forearm joint 2 to avoid GBMID's 153.3 deg wrist twist) under Dark Engine
-    # mp_compute_joints, raised +0.72 ft in Z (1.4711 -> 2.1911) with j4 centered
-    # inside the curled fingers so the lantern clears the bottom edge.
-    shoulder = (0.2763, -0.5833, 2.1911)
+    # mp_compute_joints, raised +1.06 ft in Z (1.4711 -> 2.5311) with j4 centered
+    # inside the curled fingers so the larger mainhand lantern clears the bottom edge.
+    shoulder = (0.2763, -0.5833, 2.5311)
     seg_dirs = [
         _norm((0.714574, -0.699253, 0.020710)),
         _norm((0.824146, -0.359462, 0.437688)),
@@ -711,7 +749,7 @@ def main() -> None:
     model_bytes = build_streetlamp_lantern("aelant", z_offset=0.0)
     out_path = OBJ_DIR / "aelant.bin"
     out_path.write_bytes(model_bytes)
-    held_bytes = build_streetlamp_lantern("aelanth", z_offset=-0.895)
+    held_bytes = build_streetlamp_lantern("aelanth", z_offset=-0.660, compact_strap=True)
     held_path = OBJ_DIR / "aelanth.bin"
     held_path.write_bytes(held_bytes)
 

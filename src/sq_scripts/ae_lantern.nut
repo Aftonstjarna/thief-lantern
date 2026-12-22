@@ -29,12 +29,12 @@ const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
 const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
 
-// Handheld model presets: [standaloneModel, heldAttachedModel, uniformScale, standaloneFlameZ, attachedFlameZ]
+// Handheld model presets: [standaloneModel, heldAttachedModel, standaloneScale, attachedScale, standaloneFlameZ, attachedFlameZ]
 g_AEL_Models <- [
-	["aelant",  "aelanth", 0.58, -0.011, -0.531],
-	["lantern", "lantern", 0.48,  0.00,  -0.05],
-	["roblant", "roblant", 0.44,  0.02,  -0.04],
-	["hlamp",   "hlamp",   0.36, -0.04,  -0.06]
+	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734],
+	["lantern", "lantern", 0.48, 0.89,  0.00,  -0.09],
+	["roblant", "roblant", 0.44, 0.82,  0.02,  -0.07],
+	["hlamp",   "hlamp",   0.36, 0.67, -0.04,  -0.11]
 ];
 
 // Color presets: [hue, saturation]
@@ -83,6 +83,7 @@ g_AELantern <- {
 	carried = 0,
 	viewObj = 0,
 	viewModelName = "",
+	viewScale = 0.0,
 	plyrArmOwned = false,
 	plyrArm = 0,
 	attachLink = 0,
@@ -286,6 +287,7 @@ function AEL_HideViewModel(player = 0) {
 		AEL_DestroyObj(g_AELantern.viewObj);
 		g_AELantern.viewObj = 0;
 		g_AELantern.viewModelName = "";
+		g_AELantern.viewScale = 0.0;
 	}
 }
 
@@ -533,13 +535,16 @@ function AEL_EnsureDetailAttach(arm, lungeX, lungeZ, yawDeg, now) {
 function AEL_EnsureViewModel(eye, useArm) {
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local wantedModel = useArm ? preset[1] : preset[0];
-	local scaleVal = preset[2];
+	local scaleVal = useArm ? preset[3] : preset[2];
 	local wantRefs = useArm ? 0 : 1;
 	if (g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
 		if (g_AELantern.viewModelName != wantedModel) {
 			try { Property.Set(g_AELantern.viewObj, "ModelName", "", wantedModel); } catch (e) {}
-			try { Property.Set(g_AELantern.viewObj, "Scale", "", vector(scaleVal, scaleVal, scaleVal)); } catch (e) {}
 			g_AELantern.viewModelName = wantedModel;
+		}
+		if (fabs(g_AELantern.viewScale - scaleVal) > 0.001) {
+			try { Property.Set(g_AELantern.viewObj, "Scale", "", vector(scaleVal, scaleVal, scaleVal)); } catch (e) {}
+			g_AELantern.viewScale = scaleVal;
 		}
 		try {
 			if (!Property.Possessed(g_AELantern.viewObj, "HasRefs") ||
@@ -563,6 +568,7 @@ function AEL_EnsureViewModel(eye, useArm) {
 		Object.EndCreate(o);
 		g_AELantern.viewObj = o;
 		g_AELantern.viewModelName = wantedModel;
+		g_AELantern.viewScale = scaleVal;
 		return true;
 	} catch (e) {
 		AEL_DestroyObj(o);
@@ -691,14 +697,14 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 	if (!AEL_EnsureLight(eye))
 		return false;
 
-	local flamePos = worldPos + vector(0.0, 0.0, preset[3]);
+	local flamePos = worldPos + vector(0.0, 0.0, preset[4]);
 	if (usingArm && g_AELantern.armAttached && g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
 		try {
 			local vpos = Object.Position(g_AELantern.viewObj);
 			local vd = vpos - eye;
 			local vd2 = vd.Dot(vd);
 			if (vd2 > 0.01 && vd2 < 25.0) {
-				local cand = vpos + vector(0.0, 0.0, preset[4]);
+				local cand = vpos + vector(0.0, 0.0, preset[5]);
 				local fd = cand - eye;
 				local fLen = sqrt(fd.Dot(fd));
 				if (fLen > 0.0001) {
@@ -1172,6 +1178,7 @@ function AEL_Tick(player, now) {
 		g_AELantern.lightObj = 0;
 		g_AELantern.viewObj = 0;
 		g_AELantern.viewModelName = "";
+		g_AELantern.viewScale = 0.0;
 		g_AELantern.lastPower = -1;
 		g_AELantern.lastRadius = -1.0;
 		g_AELantern.lastAir = null;
@@ -1361,6 +1368,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.carried = 0;
 				g_AELantern.viewObj = 0;
 				g_AELantern.viewModelName = "";
+				g_AELantern.viewScale = 0.0;
 				g_AELantern.plyrArmOwned = false;
 				g_AELantern.plyrArm = 0;
 				g_AELantern.attachLink = 0;
