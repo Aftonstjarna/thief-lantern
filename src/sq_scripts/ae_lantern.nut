@@ -23,8 +23,10 @@ const AEL_ITEM_ARCH = "AE_LanternItem";
 const AEL_META_PLAYER = "M-AE_LanternPlayer";
 const AEL_LIGHT_NAME = "AE_LanternLight";
 const AEL_VIEW_NAME = "AE_LanternView";
+const AEL_FLAME_NAME = "AE_LanternFlame";
 const AEL_ARM_NAME = "AE_LanternArmObj";
 const AEL_WICK_PREFIX = "AE_LantWick_";
+const AEL_HLAMP_WICK_Z = -0.465;
 const AEL_ARM_MODEL = "armbh";
 const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
@@ -86,6 +88,8 @@ g_AELantern <- {
 	viewObj = 0,
 	viewModelName = "",
 	viewScale = 0.0,
+	flameObj = 0,
+	flameScale = 0.0,
 	plyrArmOwned = false,
 	plyrArm = 0,
 	attachLink = 0,
@@ -220,7 +224,7 @@ function AEL_DestroyObj(rawId) {
 }
 
 function AEL_CleanupOrphans() {
-	foreach (nm in [AEL_LIGHT_NAME, AEL_VIEW_NAME, AEL_ARM_NAME]) {
+	foreach (nm in [AEL_LIGHT_NAME, AEL_VIEW_NAME, AEL_ARM_NAME, AEL_FLAME_NAME]) {
 		local o = AEL_ObjId(Object.Named(nm));
 		if (o > 0) AEL_DestroyObj(o);
 	}
@@ -294,8 +298,17 @@ function AEL_ReleasePlyrArm(player, handoffWeapon = 0) {
 	}
 }
 
+function AEL_HideFlameFX() {
+	if (g_AELantern.flameObj > 0) {
+		AEL_DestroyObj(g_AELantern.flameObj);
+		g_AELantern.flameObj = 0;
+		g_AELantern.flameScale = 0.0;
+	}
+}
+
 function AEL_HideViewModel(player = 0) {
 	local p = player > 0 ? player : g_AELantern.player;
+	AEL_HideFlameFX();
 	AEL_ReleasePlyrArm(p, 0);
 	if (g_AELantern.viewObj > 0) {
 		AEL_DestroyObj(g_AELantern.viewObj);
@@ -421,7 +434,7 @@ function AEL_ClearDistance(player, start, axis, reach) {
 	local hitObj = object();
 	local ok = Engine.ObjRaycast(start, end, hit, hitObj, 0, 2, player, null);
 	local id = AEL_ObjId(hitObj);
-	local ignored = (id > 0) && (id == player || id == g_AELantern.carried || id == g_AELantern.viewObj || id == g_AELantern.lightObj);
+	local ignored = (id > 0) && (id == player || id == g_AELantern.carried || id == g_AELantern.viewObj || id == g_AELantern.lightObj || id == g_AELantern.flameObj);
 	if (ok && !ignored) {
 		local d = (hit - start).Dot(axis);
 		if (d >= 0.0 && d < reach) reach = d;
@@ -621,6 +634,54 @@ function AEL_EnsureViewModel(eye, useArm) {
 	}
 }
 
+function AEL_EnsureFlameFX(wickPos, scaleVal) {
+	local pSize = scaleVal * 0.205;
+	local pGrav = scaleVal * 6.5;
+	if (g_AELantern.flameObj > 0 && Object.Exists(g_AELantern.flameObj)) {
+		if (fabs(g_AELantern.flameScale - scaleVal) > 0.001) {
+			try {
+				Property.Set(g_AELantern.flameObj, "ParticleGroup", "size of particle", pSize);
+				Property.Set(g_AELantern.flameObj, "ParticleGroup", "gravity vector", vector(0.0, 0.0, pGrav));
+			} catch (e) {}
+			g_AELantern.flameScale = scaleVal;
+		}
+		return true;
+	}
+	local src = AEL_WickSource();
+	if (src >= 0) return false;
+	local part = AEL_ObjId(Object.BeginCreate(src));
+	if (part <= 0) return false;
+	try {
+		Object.SetTransience(part, true);
+		Object.SetName(part, AEL_FLAME_NAME);
+		Object.Teleport(part, wickPos, vector(0.0, 0.0, 0.0));
+		Property.Set(part, "ParticleGroup", "Particle Group Motion", 4);
+		Property.Set(part, "ParticleGroup", "size of particle", pSize);
+		Property.Set(part, "ParticleGroup", "gravity vector", vector(0.0, 0.0, pGrav));
+		Property.Set(part, "ParticleGroup", "always simulate (slow)", 1);
+		Property.Set(part, "ParticleGroup", "always simulate group", 1);
+		Property.Set(part, "ParticleGroup", "particles start launched", 1);
+		Property.Set(part, "ParticleGroup", "Active", 1);
+		Property.Set(part, "PGLaunchInfo", "Box Min", vector(-0.004, -0.004, 0.0));
+		Property.Set(part, "PGLaunchInfo", "Box Max", vector(0.004, 0.004, 0.0));
+		Property.Set(part, "PGLaunchInfo", "Velocity Min", vector(0.0, 0.0, 0.0));
+		Property.Set(part, "PGLaunchInfo", "Velocity Max", vector(0.0, 0.0, 0.0));
+		Property.Set(part, "PGLaunchInfo", "Min time", 0.16);
+		Property.Set(part, "PGLaunchInfo", "Max time", 0.26);
+		if (Property.Possessed(part, "SelfLit"))
+			Property.Set(part, "SelfLit", "", 0);
+		if (Property.Possessed(part, "SelfLitRad"))
+			Property.Set(part, "SelfLitRad", "", 0.0);
+		Object.EndCreate(part);
+		g_AELantern.flameObj = part;
+		g_AELantern.flameScale = scaleVal;
+		return true;
+	} catch (e) {
+		AEL_DestroyObj(part);
+		return false;
+	}
+}
+
 function AEL_EnsureLight(eye) {
 	if (g_AELantern.lightObj > 0 && Object.Exists(g_AELantern.lightObj))
 		return true;
@@ -750,6 +811,7 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 	}
 
 	if (height <= 0.08) {
+		AEL_HideFlameFX();
 		AEL_HideLight();
 		return false;
 	}
@@ -758,12 +820,16 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		return false;
 
 	local flamePos = worldPos + vector(0.0, 0.0, preset[4]);
+	local hasVpos = false;
+	local armVpos = null;
 	if (usingArm && g_AELantern.armAttached && g_AELantern.viewObj > 0 && Object.Exists(g_AELantern.viewObj)) {
 		try {
 			local vpos = Object.Position(g_AELantern.viewObj);
 			local vd = vpos - eye;
 			local vd2 = vd.Dot(vd);
 			if (vd2 > 0.01 && vd2 < 25.0) {
+				hasVpos = true;
+				armVpos = vpos;
 				local cand = vpos + vector(0.0, 0.0, preset[5]);
 				local fd = cand - eye;
 				local fLen = sqrt(fd.Dot(fd));
@@ -780,6 +846,29 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 		} catch (e) {}
 	}
 	Object.Teleport(g_AELantern.lightObj, flamePos, vector(0.0, 0.0, 0.0));
+
+	if (preset[0] == "hlamp" && g_AELantern.cfgViewModel && height > 0.08) {
+		local wickScale = usingArm ? preset[3] : preset[2];
+		local wickPos = worldPos + vector(0.0, 0.0, AEL_HLAMP_WICK_Z * preset[2]);
+		if (hasVpos && armVpos != null) {
+			local wcand = armVpos + vector(0.0, 0.0, AEL_HLAMP_WICK_Z * preset[3]);
+			local wd = wcand - eye;
+			local wLen = sqrt(wd.Dot(wd));
+			if (wLen > 0.0001) {
+				local wDir = wd * (1.0 / wLen);
+				local wClear = AEL_ClearDistance(player, eye, wDir, wLen);
+				if (wClear < wLen) {
+					local wKeep = wClear > 0.16 ? wClear - 0.12 : 0.04;
+					wcand = eye + wDir * wKeep;
+				}
+			}
+			wickPos = wcand;
+		}
+		if (AEL_EnsureFlameFX(wickPos, wickScale))
+			Object.Teleport(g_AELantern.flameObj, wickPos, vector(0.0, 0.0, 0.0));
+	} else {
+		AEL_HideFlameFX();
+	}
 
 	local col = AEL_CurrentColor();
 	local hue = col[0];
@@ -967,7 +1056,7 @@ function AEL_OccupiedWick(o) {
 		if (fam < 0) {
 			foreach (rawA in Object.GetDescendants(fam)) {
 				local a = AEL_ObjId(rawA);
-				if (a <= 0 || !Property.Possessed(a, "ParticleGroup")) continue;
+				if (a <= 0 || a == g_AELantern.flameObj || !Property.Possessed(a, "ParticleGroup")) continue;
 				local bx = Object.Position(a).x.tointeger();
 				if (!(bx in g_AELantern.wickFX)) g_AELantern.wickFX[bx] <- [];
 				g_AELantern.wickFX[bx].append(a);
@@ -979,7 +1068,7 @@ function AEL_OccupiedWick(o) {
 	for (local x = cx - 1; x <= cx + 1; ++x) {
 		if (!(x in g_AELantern.wickFX)) continue;
 		foreach (a in g_AELantern.wickFX[x]) {
-			if (!Object.Exists(a)) continue;
+			if (a == g_AELantern.flameObj || !Object.Exists(a)) continue;
 			local gap = Object.Position(a) - pt;
 			if (gap.Dot(gap) < 0.1225 && Property.Get(a, "ParticleGroup", "Active"))
 				return true;
@@ -1240,6 +1329,8 @@ function AEL_Tick(player, now) {
 		g_AELantern.viewObj = 0;
 		g_AELantern.viewModelName = "";
 		g_AELantern.viewScale = 0.0;
+		g_AELantern.flameObj = 0;
+		g_AELantern.flameScale = 0.0;
 		g_AELantern.lastPower = -1;
 		g_AELantern.lastRadius = -1.0;
 		g_AELantern.lastAir = null;
@@ -1432,6 +1523,8 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.viewObj = 0;
 				g_AELantern.viewModelName = "";
 				g_AELantern.viewScale = 0.0;
+				g_AELantern.flameObj = 0;
+				g_AELantern.flameScale = 0.0;
 				g_AELantern.plyrArmOwned = false;
 				g_AELantern.plyrArm = 0;
 				g_AELantern.attachLink = 0;
