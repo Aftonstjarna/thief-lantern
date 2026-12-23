@@ -420,10 +420,9 @@ function AEL_FindWorldLantern(player) {
 	return 0;
 }
 
-function AEL_ApplyPhysicalItemProps(item, modelIdx) {
+function AEL_ApplyFrobAndCollisionProps(item) {
 	if (item == 0 || (item > 0 && !Object.Exists(item)))
 		return;
-	local preset = g_AEL_Models[modelIdx];
 	try {
 		if (!Property.Possessed(item, "CollisionType") || Property.Get(item, "CollisionType", "") != 1)
 			Property.Set(item, "CollisionType", "", 1);
@@ -442,13 +441,13 @@ function AEL_ApplyPhysicalItemProps(item, modelIdx) {
 		Property.Set(item, "FrobInfo", "World Action", 1);
 		Property.Set(item, "FrobInfo", "Inv Action", 18);
 	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "PhysType"))
-			Property.Add(item, "PhysType");
-		Property.Set(item, "PhysType", "Type", 0);
-		Property.Set(item, "PhysType", "# Submodels", 6);
-		Property.Set(item, "PhysType", "Remove on Sleep", 0);
-	} catch (e) {}
+}
+
+function AEL_ApplyWorldPhysics(item, modelIdx) {
+	if (item <= 0 || !Object.Exists(item))
+		return;
+	local preset = g_AEL_Models[modelIdx];
+	AEL_ApplyFrobAndCollisionProps(item);
 	try {
 		if (!Property.Possessed(item, "PhysDims"))
 			Property.Add(item, "PhysDims");
@@ -465,6 +464,13 @@ function AEL_ApplyPhysicalItemProps(item, modelIdx) {
 		Property.Set(item, "PhysAttr", "Base Friction", 0.95);
 		Property.Set(item, "PhysAttr", "Rotation Axes", 4);
 		Property.Set(item, "PhysAttr", "Rest Axes", 4);
+	} catch (e) {}
+	try {
+		if (!Property.Possessed(item, "PhysType"))
+			Property.Add(item, "PhysType");
+		Property.Set(item, "PhysType", "Type", 0);
+		Property.Set(item, "PhysType", "# Submodels", 6);
+		Property.Set(item, "PhysType", "Remove on Sleep", 0);
 	} catch (e) {}
 }
 
@@ -484,7 +490,8 @@ function AEL_PrepareGear(item) {
 				Property.Set(item, p, "", 0);
 		} catch (e) {}
 	}
-	AEL_ApplyPhysicalItemProps(item, g_AELantern.cfgModelIdx);
+	AEL_ApplyFrobAndCollisionProps(item);
+	try { if (Physics.HasPhysics(item)) Physics.DeregisterModel(item); } catch (e) {}
 	g_AELantern.carriedModelName = "";
 	AEL_SyncDropSetting(true);
 }
@@ -599,7 +606,7 @@ function AEL_ConfigureWorldLantern(item, lit, resetPhysics, player = 0) {
 	local needPhysSetup = resetPhysics || !hasPhys || modelChanged;
 
 	if (needPhysSetup) {
-		AEL_ApplyPhysicalItemProps(item, g_AELantern.cfgModelIdx);
+		AEL_ApplyWorldPhysics(item, g_AELantern.cfgModelIdx);
 		local pos = Object.Position(item);
 		local fac = Object.Facing(item);
 		local movedFar = false;
@@ -796,7 +803,7 @@ function AEL_SyncCarriedModel() {
 				Property.Set(obj, "InvRendType", "Resource", invModel);
 			}
 		} catch (e) {}
-		AEL_ApplyPhysicalItemProps(obj, g_AELantern.cfgModelIdx);
+		AEL_ApplyFrobAndCollisionProps(obj);
 	}
 	g_AELantern.carriedModelName = invModel;
 }

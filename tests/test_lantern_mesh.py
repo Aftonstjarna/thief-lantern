@@ -408,7 +408,8 @@ class TestLanternMesh(unittest.TestCase):
             "AE_LanternManualLit",
             "AE_LanternBeltLit",
             "AE_LanternWorldLit",
-            "AEL_ApplyPhysicalItemProps",
+            "AEL_ApplyFrobAndCollisionProps",
+            "AEL_ApplyWorldPhysics",
             "AEL_UpdateBeltLight",
             "AEL_OnLanternDropped",
             "AEL_OnLanternPickedUp",
@@ -418,6 +419,12 @@ class TestLanternMesh(unittest.TestCase):
             "kContainRemove",
         ):
             self.assertIn(token, nut)
+
+        prep_match = re.search(r"function AEL_PrepareGear\(item\)\s*\{(.*?)\n\}", nut, re.S)
+        self.assertIsNotNone(prep_match)
+        self.assertIn("AEL_ApplyFrobAndCollisionProps", prep_match.group(1))
+        self.assertIn("Physics.DeregisterModel(item)", prep_match.group(1))
+        self.assertNotIn("AEL_ApplyWorldPhysics", prep_match.group(1))
 
         models_match = re.search(r"g_AEL_Models\s*<-\s*\[(.*?)\];", nut, re.S)
         self.assertIsNotNone(models_match)
