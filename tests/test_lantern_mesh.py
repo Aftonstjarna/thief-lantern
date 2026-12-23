@@ -380,7 +380,12 @@ class TestLanternMesh(unittest.TestCase):
 
         dml = (REPO_ROOT / "src" / "gamesys.dml").read_text(encoding="utf-8")
         self.assertIn('#script "Squirrel"', dml)
+        self.assertIn('CreateArch "physical" "AE_LanternItem"', dml)
+        self.assertIn('"CollisionType"', dml)
+        self.assertIn('"PickDist"', dml)
+        self.assertIn('"PickBias"', dml)
         self.assertIn('"PhysType"', dml)
+        self.assertIn('"PhysDims"', dml)
         self.assertIn('"OBB"', dml)
         self.assertIn('"PhysAttr"', dml)
         self.assertNotIn('+ObjProp "NoDrop" = TRUE', dml)
@@ -401,7 +406,10 @@ class TestLanternMesh(unittest.TestCase):
             "ae_lantern_droppable",
             "ae_lantern_use",
             "AE_LanternManualLit",
+            "AE_LanternBeltLit",
             "AE_LanternWorldLit",
+            "AEL_ApplyPhysicalItemProps",
+            "AEL_UpdateBeltLight",
             "AEL_OnLanternDropped",
             "AEL_OnLanternPickedUp",
             "AEL_UpdateWorldLantern",
@@ -413,11 +421,37 @@ class TestLanternMesh(unittest.TestCase):
 
         models_match = re.search(r"g_AEL_Models\s*<-\s*\[(.*?)\];", nut, re.S)
         self.assertIsNotNone(models_match)
-        rows = re.findall(r"\[([^\]]+)\]", models_match.group(1))
+        body = models_match.group(1)
+        rows = []
+        depth = 0
+        start = None
+        for idx, ch in enumerate(body):
+            if ch == "[":
+                if depth == 0:
+                    start = idx + 1
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+                if depth == 0 and start is not None:
+                    rows.append(body[start:idx])
+                    start = None
         self.assertEqual(len(rows), 4)
         for row in rows:
-            parts = [p.strip() for p in row.split(",")]
-            self.assertEqual(len(parts), 10, f"Expected 10 elements in model row: {row}")
+            parts = []
+            cur = []
+            pdepth = 0
+            for ch in row:
+                if ch == "(":
+                    pdepth += 1
+                elif ch == ")":
+                    pdepth -= 1
+                if ch == "," and pdepth == 0:
+                    parts.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+            parts.append("".join(cur).strip())
+            self.assertEqual(len(parts), 12, f"Expected 12 elements in model row: {row}")
 
 
 if __name__ == "__main__":

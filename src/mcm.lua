@@ -10,14 +10,14 @@ if mcm_registry and mcm_registry.register then
                 filter = "kbm",
                 label = "Toggle Lantern (KBM)",
                 command = "set ae_lantern_toggle 1",
-                desc = "Keyboard/mouse hotkey to draw or stow the lantern."
+                desc = "Keyboard/mouse hotkey to toggle the lantern light on or off without pulling out the lantern or arm."
             },
             {
                 type = "bind",
                 filter = "gamepad",
                 label = "Toggle Lantern (Gamepad)",
                 command = "set ae_lantern_toggle 1",
-                desc = "Optional controller button to draw or stow the lantern."
+                desc = "Optional controller button to toggle the lantern light on or off without pulling out the lantern or arm."
             },
             {
                 type = "enum",

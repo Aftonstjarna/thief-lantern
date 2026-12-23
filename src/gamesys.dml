@@ -1,7 +1,7 @@
 DML1
 #script "Squirrel"
 
-CreateArch "Object" "AE_LanternItem"
+CreateArch "physical" "AE_LanternItem"
 {
 	+ObjProp "GameName" = name_ae_lantern: "Lantern"
 	+ObjProp "GameDesc" = desc_ae_lantern: "Portable lantern. Use to toggle or relight nearby flames; drop to leave lit."
@@ -11,12 +11,20 @@ CreateArch "Object" "AE_LanternItem"
 	+ObjProp "WpnExposure" = 0
 	+ObjProp "SwingExpose" = 0
 	+ObjProp "NoDrop" = FALSE
+	+ObjProp "CollisionType" = "Bounce"
+	+ObjProp "PickDist" = 7.5
+	+ObjProp "PickBias" = 2.0
 	+ObjProp "InvCycleOrder" = "0.5"
 	+ObjProp "PhysType"
 	{
 		"Type" "OBB"
 		"# Submodels" 6
 		"Remove on Sleep" FALSE
+	}
+	+ObjProp "PhysDims"
+	{
+		"Size" 0.33, 0.33, 0.99
+		"Offset 1" 0.0, 0.0, 0.216
 	}
 	+ObjProp "PhysAttr"
 	{
