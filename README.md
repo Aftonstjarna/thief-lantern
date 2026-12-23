@@ -3,7 +3,7 @@
 **Author:** Aftonstjarna
 **Status:** v1.1.0
 
-A clean-room, open-source portable lantern mod for *Thief: The Dark Project Remastered*. Adds a handheld streetlamp-head lantern to the Items Wheel and item slot (leaving your weapon slot free) with dynamic lighting, droppable world light, selectable activation modes, a light-only hotkey toggle, stealth visibility scaling, underwater auto-dousing, flame relighting, and live in-game settings via [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm).
+A portable lantern mod for *Thief: The Dark Project Remastered*. Adds a handheld streetlamp-head lantern to the Items Wheel and item slot (leaving your weapon slot free) with dynamic lighting, droppable world light, selectable activation modes, a light-only hotkey toggle, stealth visibility scaling, underwater auto-dousing, flame relighting, and live in-game settings via [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm).
 
 > **AI Notice:** AI coding assistance was used to help write, test, and document this mod. The maintainer reviews and playtests all releases.
 
@@ -11,7 +11,7 @@ Works identically on **Steam**, **GOG**, and **Linux / Steam Deck** — no Windo
 
 ## Features
 
-- **Standalone clean-room 3D lantern (`ae_lantern.kpf`)**: Original procedural four-sided iron-and-brass streetlamp head (`aelant.bin` / `aelanth.bin`) with warm leaded glass panes, inner flame, and a stitched leather-and-brass strap. Floats smoothly in front of Garrett on the right when empty-handed and shifts smoothly to the left offhand when a weapon is drawn.
+- **Standalone lantern (`ae_lantern.kpf`)**: Original procedural four-sided iron-and-brass streetlamp head (`aelant.bin` / `aelanth.bin`) with warm leaded glass panes, inner flame, and a stitched leather-and-brass strap. Floats smoothly in front of Garrett on the right when empty-handed and shifts smoothly to the left offhand when a weapon is drawn.
 - **Four selectable models with live Items Wheel & HUD sync**: Switch in MCM between `Streetlamp Head`, `Classic Lantern` (`lantern`), `Iron Lantern` (`roblant`), and `Hanging Lamp` (`hlamp`, with a live candle-flame particle effect and 45°-rotated chains framing the flame). The Items Wheel and HUD inventory preview update automatically to match the active model.
 - **Optional closed-fist hand & arm companion (`ae_lantern_fist.kpf`)**: Generated locally on your machine from your own installed `mods/thiefee.kpf` using the self-contained `patch_closed_fist.py` script attached on the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page (no retail or Nightdive assets are distributed). Enables Garrett's raised closed-fist hand holding the lantern when no weapon is drawn, controlled by the **Show Hand & Arm** MCM toggle.
 - **Native dynamic lighting**: Flame-tracked `SelfLit` light emitter with wall-clearance clipping, close-wall hotspot dampening, smooth draw/stow fade, color presets or custom hue/saturation, brightness and range sliders, and subtle open-flame flicker.
