@@ -1,7 +1,7 @@
 # Lantern (`ae_lantern.kpf`)
 
 **Author:** Aftonstjarna
-**Status:** v0.1.0-beta.1
+**Status:** v1.0.0
 
 A clean-room, open-source portable lantern mod for *Thief: The Dark Project Remastered*. Adds a handheld streetlamp-head lantern to the Items Wheel and item slot (leaving your weapon slot free) with dynamic lighting, stealth visibility scaling, underwater auto-dousing, flame relighting, and live in-game settings via [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm).
 
@@ -46,13 +46,13 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 
 ### Recommended: Amethyst Mod Manager (AMM)
 
-1. Download `ae_lantern-0.1.0-beta.1.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
+1. Download `ae_lantern-1.0.0.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
 2. Add and enable it in **Amethyst Mod Manager** using the Thief Remastered handler.
 3. Launch the game.
 
 ### Manual Install
 
-1. Download `ae_lantern-0.1.0-beta.1.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
+1. Download `ae_lantern-1.0.0.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
 2. Extract the zip directly into your *Thief: The Dark Project Remastered* install folder (`$GAME_DIR`) so `mods/ae_lantern.kpf` merges into place:
    - **Steam (Windows):** `C:\Program Files (x86)\Steam\steamapps\common\Thief The Dark Project Remastered\`
    - **GOG (Windows):** your chosen GOG Galaxy install folder for *Thief: The Dark Project Remastered*
@@ -63,7 +63,7 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 
 No `local/` folder setup or `-local` launch option is needed. On Steam Deck or controllers, you can bind **Toggle Lantern (Gamepad)** in MCM or map a Steam Input button to the chosen keyboard key.
 
-## Limitations (Beta)
+## Limitations
 
 - Uses native Dark Engine `SelfLit` dynamic lighting rather than custom shader overrides, so real-time screen-space lantern shadows are not included in this release.
 
@@ -98,7 +98,7 @@ Outputs `dist/ae_lantern.kpf` (`ZIP_STORED`) and `dist/ae_lantern-<version>.zip`
 
 ## Changelog
 
-### `0.1.0-beta.1` *(initial beta; relighting fix pending human playtesting)*
+### `1.0.0`
 
 - Initial clean-room release packaged as a standalone `.kpf` archive (`mods/ae_lantern.kpf`) with no installer, no native DLL, and no `base.kpf` modifications.
 - Added procedural Victorian streetlamp-head lantern models (`aelant.bin` and grip-anchored `aelanth.bin`) with iron, brass, glowing leaded glass, flame, and stitched leather strap textures, floating smoothly on the right and shifting smoothly to the left offhand when a weapon is drawn.

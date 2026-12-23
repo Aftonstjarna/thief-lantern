@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 ADDON_MOD_NAME = "ae_lantern_fist"
-ADDON_VERSION = "0.1.0-beta.1"
+ADDON_VERSION = "1.0.0"
 FIST_MARKER_NUT = 'getroottable().rawset("g_AELanternFistInstalled", true);\n'
 
 # Global bone quaternions (w, x, y, z) under Dark Engine mp_compute_joints
