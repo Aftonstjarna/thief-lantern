@@ -426,6 +426,20 @@ class TestLanternMesh(unittest.TestCase):
         self.assertIn("Physics.DeregisterModel(item)", prep_match.group(1))
         self.assertNotIn("AEL_ApplyWorldPhysics", prep_match.group(1))
 
+        cont_match = re.search(r"function OnContainer\(\)\s*\{(.*?)\n\t\}", nut, re.S)
+        self.assertIsNotNone(cont_match)
+        self.assertIn("g_AELantern.pendingDrop = item;", cont_match.group(1))
+        self.assertIn("g_AELantern.pendingPickup = item;", cont_match.group(1))
+        self.assertNotIn("AEL_OnLanternDropped", cont_match.group(1))
+        self.assertNotIn("AEL_OnLanternPickedUp", cont_match.group(1))
+
+        cfg_match = re.search(r"function AEL_ConfigureWorldLantern\([^)]*\)\s*\{(.*?)\n\}", nut, re.S)
+        self.assertIsNotNone(cfg_match)
+        dereg_idx = cfg_match.group(1).find("Physics.DeregisterModel(item)")
+        apply_idx = cfg_match.group(1).find("AEL_ApplyWorldPhysics(item")
+        self.assertGreater(dereg_idx, 0)
+        self.assertGreater(apply_idx, dereg_idx)
+
         models_match = re.search(r"g_AEL_Models\s*<-\s*\[(.*?)\];", nut, re.S)
         self.assertIsNotNone(models_match)
         body = models_match.group(1)

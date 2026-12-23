@@ -96,7 +96,9 @@ g_AELantern <- {
 	worldLit = false,
 	worldModelName = "",
 	worldScale = 0.0,
+	worldPhysReady = false,
 	pendingDrop = 0,
+	pendingPickup = 0,
 	manualLit = false,
 	beltLit = false,
 	viewObj = 0,
@@ -557,100 +559,92 @@ function AEL_ApplyLightParams(lightObj, power, radius, col) {
 	AEL_SetPower(power);
 }
 
-function AEL_ConfigureWorldLantern(item, lit, resetPhysics, player = 0) {
+function AEL_ConfigureWorldLantern(item, lit, isFreshDrop, player = 0) {
 	if (item <= 0 || !Object.Exists(item)) return;
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local wantModel = preset[0];
 	local wantScale = preset[8];
 	local wantSelfLit = lit ? 120 : 0;
-	try { Object.SetTransience(item, false); } catch (e) {}
-	try {
-		if (!Property.Possessed(item, "ModelName") || Property.Get(item, "ModelName", "") != wantModel)
-			Property.Set(item, "ModelName", "", wantModel);
-	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "RenderType") || Property.Get(item, "RenderType", "") != 0)
-			Property.Set(item, "RenderType", "", 0);
-	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "HasRefs") || Property.Get(item, "HasRefs", "") != 1)
-			Property.Set(item, "HasRefs", "", 1);
-	} catch (e) {}
 	try {
 		if (!Property.Possessed(item, "SelfLit") || Property.Get(item, "SelfLit", "") != wantSelfLit)
 			Property.Set(item, "SelfLit", "", wantSelfLit);
 	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "SelfLitRad") || Property.Get(item, "SelfLitRad", "") != 0.0)
-			Property.Set(item, "SelfLitRad", "", 0.0);
-	} catch (e) {}
-	try {
-		Property.Set(item, "Scale", "", vector(wantScale, wantScale, wantScale));
-	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "CollisionType") || Property.Get(item, "CollisionType", "") != 1)
-			Property.Set(item, "CollisionType", "", 1);
-	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "PickDist") || fabs(Property.Get(item, "PickDist", "") - 7.5) > 0.01)
-			Property.Set(item, "PickDist", "", 7.5);
-	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "PickBias") || fabs(Property.Get(item, "PickBias", "") - 2.0) > 0.01)
-			Property.Set(item, "PickBias", "", 2.0);
-	} catch (e) {}
 
-	local hasPhys = false;
-	try { hasPhys = Physics.HasPhysics(item); } catch (e) {}
 	local modelChanged = g_AELantern.worldModelName != "" && g_AELantern.worldModelName != wantModel;
-	local needPhysSetup = resetPhysics || !hasPhys || modelChanged;
+	local needPhysSetup = isFreshDrop || !g_AELantern.worldPhysReady || modelChanged;
 
 	if (needPhysSetup) {
+		local savedVel = null;
+		if (modelChanged) {
+			try {
+				if (Property.Possessed(item, "PhysState")) {
+					local v = Property.Get(item, "PhysState", "Velocity");
+					if (v != null && v.Dot(v) > 0.0001) savedVel = v;
+				}
+			} catch (e) {}
+		}
+
+		// Deregister before modifying Scale/PhysDims/PhysType so Dark Engine registers the body once.
+		try { if (Physics.HasPhysics(item)) Physics.DeregisterModel(item); } catch (e) {}
+
+		local targetPos = Object.Position(item);
+		local targetYaw = Object.Facing(item).z;
+		local dropVel = vector(0.0, 0.0, 0.0);
+		if (isFreshDrop && player > 0 && Object.Exists(player)) {
+			local yawDeg = Camera.GetFacing().z;
+			local yawRad = yawDeg * (AEL_PI / 180.0);
+			local flatFwd = vector(cos(yawRad), sin(yawRad), 0.0);
+			local eye = Camera.GetPosition();
+			local clearFwd = AEL_ClearDistance(player, eye, flatFwd, 2.2);
+			local dropDist = clearFwd > 1.8 ? 1.65 : (clearFwd > 0.65 ? clearFwd - 0.30 : 0.35);
+			local ahead = vector(eye.x + flatFwd.x * dropDist, eye.y + flatFwd.y * dropDist, eye.z);
+			local clearDown = AEL_ClearDistance(player, ahead, vector(0.0, 0.0, -1.0), 3.0);
+			local dropZ = eye.z - (clearDown > 1.3 ? 1.1 : (clearDown > 0.45 ? clearDown - 0.25 : 0.2));
+			targetPos = vector(ahead.x, ahead.y, dropZ);
+			targetYaw = yawDeg;
+			dropVel = clearFwd > 1.2 ? (flatFwd * 2.2) : vector(0.0, 0.0, 0.0);
+		}
+
+		try { Object.SetTransience(item, false); } catch (e) {}
+		try {
+			if (!Property.Possessed(item, "ModelName") || Property.Get(item, "ModelName", "") != wantModel)
+				Property.Set(item, "ModelName", "", wantModel);
+		} catch (e) {}
+		try {
+			if (!Property.Possessed(item, "RenderType") || Property.Get(item, "RenderType", "") != 0)
+				Property.Set(item, "RenderType", "", 0);
+		} catch (e) {}
+		try {
+			if (!Property.Possessed(item, "HasRefs") || Property.Get(item, "HasRefs", "") != 1)
+				Property.Set(item, "HasRefs", "", 1);
+		} catch (e) {}
+		try {
+			if (!Property.Possessed(item, "SelfLit") || Property.Get(item, "SelfLit", "") != wantSelfLit)
+				Property.Set(item, "SelfLit", "", wantSelfLit);
+		} catch (e) {}
+		try {
+			if (!Property.Possessed(item, "SelfLitRad") || Property.Get(item, "SelfLitRad", "") != 0.0)
+				Property.Set(item, "SelfLitRad", "", 0.0);
+		} catch (e) {}
+		try {
+			Property.Set(item, "Scale", "", vector(wantScale, wantScale, wantScale));
+		} catch (e) {}
+		try {
+			Object.Teleport(item, targetPos, vector(0.0, 0.0, targetYaw));
+		} catch (e) {}
+
+		// Apply PhysDims/PhysAttr/PhysType last so physics registers cleanly with final scale and pose.
 		AEL_ApplyWorldPhysics(item, g_AELantern.cfgModelIdx);
-		local pos = Object.Position(item);
-		local fac = Object.Facing(item);
-		local movedFar = false;
-		if (resetPhysics && player > 0 && Object.Exists(player)) {
-			local d = pos - Object.Position(player);
-			if (d.Dot(d) > 400.0) {
-				local eye = Camera.GetPosition();
-				local fwd = (Camera.CameraToWorld(vector(1.0, 0.0, 0.0)) - eye).GetNormalized();
-				local flatFwd = vector(fwd.x, fwd.y, 0.0);
-				if (flatFwd.Dot(flatFwd) > 0.0001)
-					flatFwd = flatFwd.GetNormalized();
-				else
-					flatFwd = vector(1.0, 0.0, 0.0);
-				local clear = AEL_ClearDistance(player, eye, flatFwd, 1.5);
-				local dropDist = clear > 0.4 ? clear - 0.2 : 0.2;
-				pos = eye + flatFwd * dropDist - vector(0.0, 0.0, 1.2);
-				movedFar = true;
-			}
+
+		if (isFreshDrop) {
+			try { Property.Set(item, "PhysState", "Velocity", dropVel); } catch (e) {}
+		} else if (savedVel != null) {
+			try { Property.Set(item, "PhysState", "Velocity", savedVel); } catch (e) {}
 		}
-		if (!hasPhys || modelChanged) {
-			local savedVel = null;
-			if (!movedFar) {
-				try {
-					if (Property.Possessed(item, "PhysState")) {
-						local v = Property.Get(item, "PhysState", "Velocity");
-						if (v != null && v.Dot(v) > 0.0001) savedVel = v;
-					}
-				} catch (e) {}
-			}
-			try { Physics.DeregisterModel(item); } catch (e) {}
-			try { Object.Teleport(item, pos, vector(0.0, 0.0, fac.z)); } catch (e) {}
-			if (savedVel != null) {
-				try { Property.Set(item, "PhysState", "Velocity", savedVel); } catch (e) {}
-			} else if (movedFar) {
-				try { Property.Set(item, "PhysState", "Velocity", vector(0.0, 0.0, 0.0)); } catch (e) {}
-			}
-		} else if (movedFar) {
-			try { Object.Teleport(item, pos, vector(0.0, 0.0, fac.z)); } catch (e) {}
-			try { Property.Set(item, "PhysState", "Velocity", vector(0.0, 0.0, 0.0)); } catch (e) {}
-		} else if (fabs(fac.x) > 1.0 || fabs(fac.y) > 1.0) {
-			try { Object.Teleport(item, pos, vector(0.0, 0.0, fac.z)); } catch (e) {}
-		}
+
 		g_AELantern.worldModelName = wantModel;
 		g_AELantern.worldScale = wantScale;
+		g_AELantern.worldPhysReady = true;
 		try {
 			local water = AEL_ObjId(Object.Named("WaterStim"));
 			if (water < 0)
@@ -676,9 +670,11 @@ function AEL_OnLanternDropped(player, item, now) {
 	AEL_ReleaseVisibility(player, now);
 	g_AELantern.worldLantern = item;
 	g_AELantern.carried = 0;
-	g_AELantern.pendingDrop = item;
+	g_AELantern.pendingDrop = 0;
+	g_AELantern.pendingPickup = 0;
 	g_AELantern.worldModelName = "";
 	g_AELantern.worldScale = 0.0;
+	g_AELantern.worldPhysReady = false;
 	g_AELantern.worldLit = wasLit && g_AELantern.cfgEnabled && !g_AELantern.submerged;
 	try { Quest.Set(AEL_QUEST_WORLD_LIT, g_AELantern.worldLit ? 1 : 0); } catch (e) {}
 	g_AELantern.manualLit = false;
@@ -689,6 +685,7 @@ function AEL_OnLanternDropped(player, item, now) {
 	g_AELantern.poseHeight = 0.0;
 	g_AELantern.sideAt = 0;
 	g_AELantern.lungeAt = -1;
+	AEL_ConfigureWorldLantern(item, g_AELantern.worldLit && g_AELantern.cfgEnabled, true, player);
 	if (!g_AELantern.worldLit) {
 		AEL_HideFlameFX();
 		AEL_HideLight();
@@ -700,9 +697,11 @@ function AEL_OnLanternPickedUp(player, item, now) {
 	local wasWorldLit = g_AELantern.worldLit;
 	g_AELantern.worldLantern = 0;
 	g_AELantern.pendingDrop = 0;
+	g_AELantern.pendingPickup = 0;
 	g_AELantern.worldLit = false;
 	g_AELantern.worldModelName = "";
 	g_AELantern.worldScale = 0.0;
+	g_AELantern.worldPhysReady = false;
 	try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
 	g_AELantern.carried = item;
 	try { Object.SetTransience(item, true); } catch (e) {}
@@ -744,13 +743,9 @@ function AEL_UpdateWorldLantern(player, now) {
 	local w = g_AELantern.worldLantern;
 	if (w <= 0 || !Object.Exists(w) || AEL_IsContainedBy(w, player))
 		return;
-	if (g_AELantern.pendingDrop == w) {
-		g_AELantern.pendingDrop = 0;
-		AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled, true, player);
-	} else {
-		AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled, false, player);
-	}
-	AEL_HideViewModel(player, w);
+	AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled, false, player);
+	if (g_AELantern.viewObj > 0 || g_AELantern.plyrArmOwned || AEL_FindOurPlyrArm() > 0)
+		AEL_HideViewModel(player, w);
 	AEL_ReleaseVisibility(player, now);
 	if (!g_AELantern.worldLit || !g_AELantern.cfgEnabled) {
 		AEL_HideFlameFX();
@@ -1789,6 +1784,20 @@ function AEL_Tick(player, now) {
 	local igniteReq = Engine.ConfigIsDefined("ae_lantern_ignite");
 	if (igniteReq) Debug.Command("unset", "ae_lantern_ignite");
 
+	// Process deferred OnContainer transitions outside the container callback.
+	if (g_AELantern.pendingDrop > 0) {
+		local dropId = g_AELantern.pendingDrop;
+		g_AELantern.pendingDrop = 0;
+		if (Object.Exists(dropId) && !AEL_IsContainedBy(dropId, player))
+			AEL_OnLanternDropped(player, dropId, now);
+	}
+	if (g_AELantern.pendingPickup > 0) {
+		local pickId = g_AELantern.pendingPickup;
+		g_AELantern.pendingPickup = 0;
+		if (Object.Exists(pickId) && AEL_IsContainedBy(pickId, player))
+			AEL_OnLanternPickedUp(player, pickId, now);
+	}
+
 	// Reconcile any missed drop/pickup transitions (e.g. across save load)
 	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried) && !AEL_IsContainedBy(g_AELantern.carried, player))
 		AEL_OnLanternDropped(player, g_AELantern.carried, now);
@@ -1797,9 +1806,11 @@ function AEL_Tick(player, now) {
 	if (g_AELantern.worldLantern > 0 && !Object.Exists(g_AELantern.worldLantern)) {
 		g_AELantern.worldLantern = 0;
 		g_AELantern.pendingDrop = 0;
+		g_AELantern.pendingPickup = 0;
 		g_AELantern.worldLit = false;
 		g_AELantern.worldModelName = "";
 		g_AELantern.worldScale = 0.0;
+		g_AELantern.worldPhysReady = false;
 		try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
 	}
 	if (g_AELantern.carried <= 0 && g_AELantern.worldLantern <= 0 && AEL_FindCarriedLantern(player) <= 0) {
@@ -2051,11 +2062,11 @@ class AELanternPlayer extends SqRootScript {
 			local now = Engine.SimTime();
 			if (ev == eContainsEvent.kContainRemove) {
 				if (item > 0 && item == g_AELantern.carried)
-					AEL_OnLanternDropped(selfId, item, now);
+					g_AELantern.pendingDrop = item;
 			} else if (ev == eContainsEvent.kContainAdd) {
 				local arch = AEL_ObjId(Object.Named(AEL_ITEM_ARCH));
 				if (item > 0 && (item == g_AELantern.worldLantern || (g_AELantern.worldLantern > 0 && arch < 0 && Object.InheritsFrom(item, arch))))
-					AEL_OnLanternPickedUp(selfId, item, now);
+					g_AELantern.pendingPickup = item;
 				else if (AEL_IsCarryItem(item) && g_AELantern.raised)
 					AEL_SetRaised(false, now);
 			}
@@ -2120,7 +2131,9 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.worldLit = false;
 				g_AELantern.worldModelName = "";
 				g_AELantern.worldScale = 0.0;
+				g_AELantern.worldPhysReady = false;
 				g_AELantern.pendingDrop = 0;
+				g_AELantern.pendingPickup = 0;
 				g_AELantern.manualLit = false;
 				g_AELantern.beltLit = false;
 				g_AELantern.prevMode = -1;
