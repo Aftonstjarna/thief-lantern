@@ -17,22 +17,21 @@ CreateArch "physical" "AE_LanternItem"
 	+ObjProp "InvCycleOrder" = "0.5"
 	+ObjProp "PhysType"
 	{
-		"Type" "OBB"
-		"# Submodels" 6
+		"Type" "Sphere"
+		"# Submodels" 1
 		"Remove on Sleep" FALSE
 	}
 	+ObjProp "PhysDims"
 	{
-		"Size" 0.33, 0.33, 0.99
-		"Offset 1" 0.0, 0.0, 0.216
+		"Radius 1" 0.25
 	}
 	+ObjProp "PhysAttr"
 	{
 		"Gravity %" 100.0
-		"Mass" 8.0
-		"Density" 2.0
+		"Mass" 20.0
+		"Density" 3.0
 		"Elasticity" 0.05
-		"Base Friction" 0.95
+		"Base Friction" 0.96
 		"Rotation Axes" "Z Axis"
 		"Rest Axes" "+Z Axis"
 	}

@@ -386,7 +386,8 @@ class TestLanternMesh(unittest.TestCase):
         self.assertIn('"PickBias"', dml)
         self.assertIn('"PhysType"', dml)
         self.assertIn('"PhysDims"', dml)
-        self.assertIn('"OBB"', dml)
+        self.assertIn('"Sphere"', dml)
+        self.assertIn('"Radius 1"', dml)
         self.assertIn('"PhysAttr"', dml)
         self.assertNotIn('+ObjProp "NoDrop" = TRUE', dml)
 
@@ -409,7 +410,6 @@ class TestLanternMesh(unittest.TestCase):
             "AE_LanternBeltLit",
             "AE_LanternWorldLit",
             "AEL_ApplyFrobAndCollisionProps",
-            "AEL_ApplyWorldPhysics",
             "AEL_UpdateBeltLight",
             "AEL_OnLanternDropped",
             "AEL_OnLanternPickedUp",
@@ -417,14 +417,16 @@ class TestLanternMesh(unittest.TestCase):
             "AEL_DouseWorldLantern",
             "OnWaterStimStimulus",
             "kContainRemove",
+            "waterSubbedItem",
         ):
             self.assertIn(token, nut)
+
+        self.assertNotIn("Physics.DeregisterModel", nut)
+        self.assertNotIn("AEL_ApplyWorldPhysics", nut)
 
         prep_match = re.search(r"function AEL_PrepareGear\(item\)\s*\{(.*?)\n\}", nut, re.S)
         self.assertIsNotNone(prep_match)
         self.assertIn("AEL_ApplyFrobAndCollisionProps", prep_match.group(1))
-        self.assertIn("Physics.DeregisterModel(item)", prep_match.group(1))
-        self.assertNotIn("AEL_ApplyWorldPhysics", prep_match.group(1))
 
         cont_match = re.search(r"function OnContainer\(\)\s*\{(.*?)\n\t\}", nut, re.S)
         self.assertIsNotNone(cont_match)
@@ -432,13 +434,6 @@ class TestLanternMesh(unittest.TestCase):
         self.assertIn("g_AELantern.pendingPickup = item;", cont_match.group(1))
         self.assertNotIn("AEL_OnLanternDropped", cont_match.group(1))
         self.assertNotIn("AEL_OnLanternPickedUp", cont_match.group(1))
-
-        cfg_match = re.search(r"function AEL_ConfigureWorldLantern\([^)]*\)\s*\{(.*?)\n\}", nut, re.S)
-        self.assertIsNotNone(cfg_match)
-        dereg_idx = cfg_match.group(1).find("Physics.DeregisterModel(item)")
-        apply_idx = cfg_match.group(1).find("AEL_ApplyWorldPhysics(item")
-        self.assertGreater(dereg_idx, 0)
-        self.assertGreater(apply_idx, dereg_idx)
 
         models_match = re.search(r"g_AEL_Models\s*<-\s*\[(.*?)\];", nut, re.S)
         self.assertIsNotNone(models_match)
@@ -472,7 +467,7 @@ class TestLanternMesh(unittest.TestCase):
                 else:
                     cur.append(ch)
             parts.append("".join(cur).strip())
-            self.assertEqual(len(parts), 12, f"Expected 12 elements in model row: {row}")
+            self.assertEqual(len(parts), 9, f"Expected 9 elements in model row: {row}")
 
 
 if __name__ == "__main__":

@@ -35,12 +35,12 @@ const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
 const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
 
-// Handheld model presets: [standaloneModel, heldAttachedModel, standaloneScale, attachedScale, standaloneFlameZ, attachedFlameZ, attachRelZ, attachYawOffset, worldScale, worldFlameZ, worldSizeVec, worldOffsetVec]
+// Handheld model presets: [standaloneModel, heldAttachedModel, standaloneScale, attachedScale, standaloneFlameZ, attachedFlameZ, attachRelZ, attachYawOffset, worldFlameZ]
 g_AEL_Models <- [
-	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734,  0.000,  0.0, 0.78, -0.015, vector(0.33, 0.33, 0.99), vector(0.0, 0.0, 0.216)],
-	["lantern", "lantern", 0.42, 0.78, -0.108, -0.201, -0.406, 90.0, 0.60, -0.154, vector(0.50, 0.50, 0.85), vector(0.0, 0.0, 0.0)],
-	["roblant", "roblant", 0.36, 0.67, -0.167, -0.311, -0.295,  0.0, 0.50, -0.232, vector(0.44, 0.43, 0.99), vector(0.0, 0.0, 0.0)],
-	["hlamp",   "hlamp",   0.19, 0.34, -0.072, -0.129, -0.510, 45.0, 0.28, -0.106, vector(0.29, 0.29, 0.88), vector(0.0, 0.0, 0.0)]
+	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734,  0.000,  0.0, -0.019],
+	["lantern", "lantern", 0.42, 0.78, -0.108, -0.201, -0.406, 90.0, -0.257],
+	["roblant", "roblant", 0.36, 0.67, -0.167, -0.311, -0.295,  0.0, -0.464],
+	["hlamp",   "hlamp",   0.19, 0.34, -0.072, -0.129, -0.510, 45.0, -0.379]
 ];
 
 // Color presets: [hue, saturation]
@@ -95,8 +95,7 @@ g_AELantern <- {
 	worldLantern = 0,
 	worldLit = false,
 	worldModelName = "",
-	worldScale = 0.0,
-	worldPhysReady = false,
+	waterSubbedItem = 0,
 	pendingDrop = 0,
 	pendingPickup = 0,
 	manualLit = false,
@@ -445,37 +444,6 @@ function AEL_ApplyFrobAndCollisionProps(item) {
 	} catch (e) {}
 }
 
-function AEL_ApplyWorldPhysics(item, modelIdx) {
-	if (item <= 0 || !Object.Exists(item))
-		return;
-	local preset = g_AEL_Models[modelIdx];
-	AEL_ApplyFrobAndCollisionProps(item);
-	try {
-		if (!Property.Possessed(item, "PhysDims"))
-			Property.Add(item, "PhysDims");
-		Property.Set(item, "PhysDims", "Size", preset[10]);
-		Property.Set(item, "PhysDims", "Offset 1", preset[11]);
-	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "PhysAttr"))
-			Property.Add(item, "PhysAttr");
-		Property.Set(item, "PhysAttr", "Gravity %", 100.0);
-		Property.Set(item, "PhysAttr", "Mass", 8.0);
-		Property.Set(item, "PhysAttr", "Density", 2.0);
-		Property.Set(item, "PhysAttr", "Elasticity", 0.05);
-		Property.Set(item, "PhysAttr", "Base Friction", 0.95);
-		Property.Set(item, "PhysAttr", "Rotation Axes", 4);
-		Property.Set(item, "PhysAttr", "Rest Axes", 4);
-	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "PhysType"))
-			Property.Add(item, "PhysType");
-		Property.Set(item, "PhysType", "Type", 0);
-		Property.Set(item, "PhysType", "# Submodels", 6);
-		Property.Set(item, "PhysType", "Remove on Sleep", 0);
-	} catch (e) {}
-}
-
 function AEL_PrepareGear(item) {
 	try { Object.SetTransience(item, true); } catch (e) {}
 	try {
@@ -493,7 +461,6 @@ function AEL_PrepareGear(item) {
 		} catch (e) {}
 	}
 	AEL_ApplyFrobAndCollisionProps(item);
-	try { if (Physics.HasPhysics(item)) Physics.DeregisterModel(item); } catch (e) {}
 	g_AELantern.carriedModelName = "";
 	AEL_SyncDropSetting(true);
 }
@@ -559,52 +526,13 @@ function AEL_ApplyLightParams(lightObj, power, radius, col) {
 	AEL_SetPower(power);
 }
 
-function AEL_ConfigureWorldLantern(item, lit, isFreshDrop, player = 0) {
+function AEL_ConfigureWorldLantern(item, lit) {
 	if (item <= 0 || !Object.Exists(item)) return;
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local wantModel = preset[0];
-	local wantScale = preset[8];
 	local wantSelfLit = lit ? 120 : 0;
-	try {
-		if (!Property.Possessed(item, "SelfLit") || Property.Get(item, "SelfLit", "") != wantSelfLit)
-			Property.Set(item, "SelfLit", "", wantSelfLit);
-	} catch (e) {}
-
-	local modelChanged = g_AELantern.worldModelName != "" && g_AELantern.worldModelName != wantModel;
-	local needPhysSetup = isFreshDrop || !g_AELantern.worldPhysReady || modelChanged;
-
-	if (needPhysSetup) {
-		local savedVel = null;
-		if (modelChanged) {
-			try {
-				if (Property.Possessed(item, "PhysState")) {
-					local v = Property.Get(item, "PhysState", "Velocity");
-					if (v != null && v.Dot(v) > 0.0001) savedVel = v;
-				}
-			} catch (e) {}
-		}
-
-		// Deregister before modifying Scale/PhysDims/PhysType so Dark Engine registers the body once.
-		try { if (Physics.HasPhysics(item)) Physics.DeregisterModel(item); } catch (e) {}
-
-		local targetPos = Object.Position(item);
-		local targetYaw = Object.Facing(item).z;
-		local dropVel = vector(0.0, 0.0, 0.0);
-		if (isFreshDrop && player > 0 && Object.Exists(player)) {
-			local yawDeg = Camera.GetFacing().z;
-			local yawRad = yawDeg * (AEL_PI / 180.0);
-			local flatFwd = vector(cos(yawRad), sin(yawRad), 0.0);
-			local eye = Camera.GetPosition();
-			local clearFwd = AEL_ClearDistance(player, eye, flatFwd, 2.2);
-			local dropDist = clearFwd > 1.8 ? 1.65 : (clearFwd > 0.65 ? clearFwd - 0.30 : 0.35);
-			local ahead = vector(eye.x + flatFwd.x * dropDist, eye.y + flatFwd.y * dropDist, eye.z);
-			local clearDown = AEL_ClearDistance(player, ahead, vector(0.0, 0.0, -1.0), 3.0);
-			local dropZ = eye.z - (clearDown > 1.3 ? 1.1 : (clearDown > 0.45 ? clearDown - 0.25 : 0.2));
-			targetPos = vector(ahead.x, ahead.y, dropZ);
-			targetYaw = yawDeg;
-			dropVel = clearFwd > 1.2 ? (flatFwd * 2.2) : vector(0.0, 0.0, 0.0);
-		}
-
+	local modelChanged = g_AELantern.worldModelName != wantModel;
+	if (modelChanged) {
 		try { Object.SetTransience(item, false); } catch (e) {}
 		try {
 			if (!Property.Possessed(item, "ModelName") || Property.Get(item, "ModelName", "") != wantModel)
@@ -619,41 +547,21 @@ function AEL_ConfigureWorldLantern(item, lit, isFreshDrop, player = 0) {
 				Property.Set(item, "HasRefs", "", 1);
 		} catch (e) {}
 		try {
-			if (!Property.Possessed(item, "SelfLit") || Property.Get(item, "SelfLit", "") != wantSelfLit)
-				Property.Set(item, "SelfLit", "", wantSelfLit);
-		} catch (e) {}
-		try {
 			if (!Property.Possessed(item, "SelfLitRad") || Property.Get(item, "SelfLitRad", "") != 0.0)
 				Property.Set(item, "SelfLitRad", "", 0.0);
 		} catch (e) {}
-		try {
-			Property.Set(item, "Scale", "", vector(wantScale, wantScale, wantScale));
-		} catch (e) {}
-		try {
-			Object.Teleport(item, targetPos, vector(0.0, 0.0, targetYaw));
-		} catch (e) {}
-
-		// Apply PhysDims/PhysAttr/PhysType last so physics registers cleanly with final scale and pose.
-		AEL_ApplyWorldPhysics(item, g_AELantern.cfgModelIdx);
-
-		if (isFreshDrop) {
-			try { Property.Set(item, "PhysState", "Velocity", dropVel); } catch (e) {}
-		} else if (savedVel != null) {
-			try { Property.Set(item, "PhysState", "Velocity", savedVel); } catch (e) {}
-		}
-
 		g_AELantern.worldModelName = wantModel;
-		g_AELantern.worldScale = wantScale;
-		g_AELantern.worldPhysReady = true;
+	}
+	try {
+		if (!Property.Possessed(item, "SelfLit") || Property.Get(item, "SelfLit", "") != wantSelfLit)
+			Property.Set(item, "SelfLit", "", wantSelfLit);
+	} catch (e) {}
+	if (g_AELantern.waterSubbedItem != item) {
+		g_AELantern.waterSubbedItem = item;
 		try {
 			local water = AEL_ObjId(Object.Named("WaterStim"));
 			if (water < 0)
 				ActReact.SubscribeToStimulus(item, water);
-		} catch (e) {}
-		try {
-			local finalPhys = false;
-			try { finalPhys = Physics.HasPhysics(item); } catch (e) {}
-			print("[AELantern] WorldLantern id=" + item + " pos=" + Object.Position(item) + " hasPhys=" + (finalPhys ? "1" : "0") + " lit=" + (lit ? "1" : "0") + "\n");
 		} catch (e) {}
 	}
 }
@@ -673,8 +581,6 @@ function AEL_OnLanternDropped(player, item, now) {
 	g_AELantern.pendingDrop = 0;
 	g_AELantern.pendingPickup = 0;
 	g_AELantern.worldModelName = "";
-	g_AELantern.worldScale = 0.0;
-	g_AELantern.worldPhysReady = false;
 	g_AELantern.worldLit = wasLit && g_AELantern.cfgEnabled && !g_AELantern.submerged;
 	try { Quest.Set(AEL_QUEST_WORLD_LIT, g_AELantern.worldLit ? 1 : 0); } catch (e) {}
 	g_AELantern.manualLit = false;
@@ -685,7 +591,7 @@ function AEL_OnLanternDropped(player, item, now) {
 	g_AELantern.poseHeight = 0.0;
 	g_AELantern.sideAt = 0;
 	g_AELantern.lungeAt = -1;
-	AEL_ConfigureWorldLantern(item, g_AELantern.worldLit && g_AELantern.cfgEnabled, true, player);
+	AEL_ConfigureWorldLantern(item, g_AELantern.worldLit && g_AELantern.cfgEnabled);
 	if (!g_AELantern.worldLit) {
 		AEL_HideFlameFX();
 		AEL_HideLight();
@@ -700,18 +606,12 @@ function AEL_OnLanternPickedUp(player, item, now) {
 	g_AELantern.pendingPickup = 0;
 	g_AELantern.worldLit = false;
 	g_AELantern.worldModelName = "";
-	g_AELantern.worldScale = 0.0;
-	g_AELantern.worldPhysReady = false;
 	try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
 	g_AELantern.carried = item;
 	try { Object.SetTransience(item, true); } catch (e) {}
 	try {
 		if (Property.Possessed(item, "SelfLit"))
 			Property.Set(item, "SelfLit", "", 0);
-	} catch (e) {}
-	try {
-		if (Property.Possessed(item, "Scale"))
-			Property.Remove(item, "Scale");
 	} catch (e) {}
 	AEL_PrepareGear(item);
 	local restoreLit = wasWorldLit && g_AELantern.cfgEnabled && !g_AELantern.submerged;
@@ -743,7 +643,7 @@ function AEL_UpdateWorldLantern(player, now) {
 	local w = g_AELantern.worldLantern;
 	if (w <= 0 || !Object.Exists(w) || AEL_IsContainedBy(w, player))
 		return;
-	AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled, false, player);
+	AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled);
 	if (g_AELantern.viewObj > 0 || g_AELantern.plyrArmOwned || AEL_FindOurPlyrArm() > 0)
 		AEL_HideViewModel(player, w);
 	AEL_ReleaseVisibility(player, now);
@@ -756,11 +656,11 @@ function AEL_UpdateWorldLantern(player, now) {
 	local wpos = Object.Position(w);
 	if (!AEL_EnsureLight(wpos))
 		return;
-	local flamePos = wpos + vector(0.0, 0.0, preset[9]);
+	local flamePos = wpos + vector(0.0, 0.0, preset[8]);
 	Object.Teleport(g_AELantern.lightObj, flamePos, vector(0.0, 0.0, 0.0));
 	if (preset[0] == "hlamp") {
-		local wickPos = wpos + vector(0.0, 0.0, AEL_HLAMP_WICK_Z * preset[8]);
-		if (AEL_EnsureFlameFX(wickPos, preset[8]))
+		local wickPos = wpos + vector(0.0, 0.0, AEL_HLAMP_WICK_Z);
+		if (AEL_EnsureFlameFX(wickPos, 0.65))
 			Object.Teleport(g_AELantern.flameObj, wickPos, vector(0.0, 0.0, 0.0));
 	} else {
 		AEL_HideFlameFX();
@@ -1809,8 +1709,6 @@ function AEL_Tick(player, now) {
 		g_AELantern.pendingPickup = 0;
 		g_AELantern.worldLit = false;
 		g_AELantern.worldModelName = "";
-		g_AELantern.worldScale = 0.0;
-		g_AELantern.worldPhysReady = false;
 		try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
 	}
 	if (g_AELantern.carried <= 0 && g_AELantern.worldLantern <= 0 && AEL_FindCarriedLantern(player) <= 0) {
@@ -2130,8 +2028,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.worldLantern = 0;
 				g_AELantern.worldLit = false;
 				g_AELantern.worldModelName = "";
-				g_AELantern.worldScale = 0.0;
-				g_AELantern.worldPhysReady = false;
+				g_AELantern.waterSubbedItem = 0;
 				g_AELantern.pendingDrop = 0;
 				g_AELantern.pendingPickup = 0;
 				g_AELantern.manualLit = false;
