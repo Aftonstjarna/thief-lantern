@@ -1,6 +1,7 @@
 # Lantern (`ae_lantern.kpf`)
 
 **Author:** Aftonstjarna
+**Status:** v0.1.0-beta.1
 
 A clean-room, open-source portable lantern mod for *Thief: The Dark Project Remastered*. Adds a handheld streetlamp-head lantern to the Items Wheel and item slot (leaving your weapon slot free) with dynamic lighting, stealth visibility scaling, underwater auto-dousing, flame relighting, and live in-game settings via [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm).
 
@@ -10,25 +11,26 @@ Works identically on **Steam**, **GOG**, and **Linux / Steam Deck** — no Windo
 
 ## Features
 
-- **Custom streetlamp-head 3D lantern (`aelant.bin` / `aelanth.bin`)**: Original procedural four-sided iron-and-brass streetlamp head with warm leaded glass panes, inner flame, and a stitched leather-and-brass hanging strap. Switchable in MCM to retail `lantern`, `roblant`, or `hlamp` models.
-- **Animated hand holding the strap**: Reuses Garrett's native HD hand and arm (`armbh`) with the blackjack draw, idle, relight, and stow animations (`d99bbegn`, `d99brelx`, `GBMID`, `d99bdown`). The lantern strap anchors to Garrett's hand so gravity keeps the lantern hanging vertically, and automatically shifts cleanly to the left without the arm whenever a weapon is drawn.
-- **Native dynamic lighting**: Camera-tracked light emitter with wall-clearance clipping, close-wall hotspot dampening, smooth draw/stow fade, and subtle open-flame flicker.
+- **Standalone clean-room 3D lantern (`ae_lantern.kpf`)**: Original procedural four-sided iron-and-brass streetlamp head (`aelant.bin` / `aelanth.bin`) with warm leaded glass panes, inner flame, and a stitched leather-and-brass strap. Floats smoothly in front of Garrett on the right when empty-handed and shifts smoothly to the left offhand when a weapon is drawn.
+- **Four selectable models with live Items Wheel & HUD sync**: Switch in MCM between `Streetlamp Head`, `Classic Lantern` (`lantern`), `Iron Lantern` (`roblant`), and `Hanging Lamp` (`hlamp`, with a live candle-flame particle effect and 45°-rotated chains framing the flame). The Items Wheel and HUD inventory preview update automatically to match the active model.
+- **Optional closed-fist hand & arm companion (`ae_lantern_fist.kpf`)**: Generated locally on your machine from your own installed `mods/thiefee.kpf` using `scripts/patch_closed_fist.py` (no retail or Nightdive assets are distributed in this repository). Enables Garrett's raised closed-fist hand holding the lantern when no weapon is drawn, controlled by the **Show Hand & Arm** MCM toggle.
+- **Native dynamic lighting**: Flame-tracked `SelfLit` light emitter with wall-clearance clipping, close-wall hotspot dampening, smooth draw/stow fade, color presets or custom hue/saturation, brightness and range sliders, and subtle open-flame flicker.
 - **Stealth visibility scaling**: Holding the lit lantern illuminates your light gem and makes guards spot you easily. Stowing it immediately restores normal stealth sampling.
 - **Underwater auto-dousing**: Going underwater extinguishes and stows the lantern with a sizzle sound.
-- **Flame relighting**: Press the Use Item button while holding the lit lantern to relight nearby extinguished torches, braziers, doused fireplaces, and unlit decorative wax candles (within ~1.5 m). Player-lit decorative candles persist across saves and can still be doused with water arrows.
-- **Clean save compatibility**: Runtime item, viewmodel, and light objects are transient so saves stay clean if the mod is disabled.
+- **Flame relighting**: Press **Use Item** (Right-Click / Enter / gamepad Use Item — or **Attack** while holding the lantern mainhand with the optional fist companion and no weapon drawn) to relight nearby extinguished torches (including elevated wall torches), braziers, doused fireplaces, and unlit decorative wax candles within ~6 ft (1.8 m). Player-lit decorative candles persist across saves and can still be doused with water arrows.
+- **Clean save compatibility**: Runtime item, viewmodel, flame, and light objects are transient so saves stay clean if the mod is disabled.
 - **Live MCM configuration**: Tune keybinds, model, color presets or custom hue/saturation, brightness, range, flicker, stealth visibility, underwater dousing, and flame relighting in-game without restarting.
 
 ## MCM Options
 
-Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm) to change settings through the in-game menu (**Extras → Mods / MCM → Lantern**). Without MCM, the mod works with default settings and console binds (`bind f "set ae_lantern_toggle 1"`).
+Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm) to change settings through the in-game menu (**Extras → Mod Config → Lantern**). Without MCM, the mod works with default settings and console binds (`bind f "set ae_lantern_toggle 1"`).
 
 | Category | Option | Default | Description |
 |---|---|---|---|
 | **Controls** | Toggle Lantern (KBM / Gamepad) | Unbound | Draw or stow the lantern (`set ae_lantern_toggle 1`). |
 | **Appearance** | Enable Lantern | On | Enable or disable the portable lantern item. |
 | **Appearance** | Show Held Lantern | On | Render the 3D lantern model in front of the camera while lit. |
-| **Appearance** | Show Hand & Arm | On | Show Garrett's hand holding the lantern strap with blackjack arm animations when no weapon is drawn. |
+| **Appearance** | Show Hand & Arm | On | Show Garrett's raised closed-fist hand holding the lantern when no weapon is drawn (requires the optional locally generated `ae_lantern_fist.kpf` companion mod). |
 | **Appearance** | Lantern Model | Streetlamp Head | `Streetlamp Head`, `Classic Lantern`, `Iron Lantern`, or `Hanging Lamp`. |
 | **Appearance** | Light Color Preset | Warm Gold | `Warm Gold`, `Neutral White`, `Cool Moonlight`, `Gaslight Green`, or `Custom`. |
 | **Appearance** | Custom Hue (%) | 8% | Hue used when Color Preset is `Custom`. |
@@ -38,20 +40,28 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 | **Lighting** | Flame Flicker | On | Subtle open-flame brightness flicker. |
 | **Gameplay** | Stealth Visibility Penalty | On | Illuminates the light gem and increases AI detection while lit. |
 | **Gameplay** | Underwater Auto-Douse | On | Extinguishes and stows the lantern underwater. |
-| **Gameplay** | Relight Unlit Flames | On | Use Item button relights nearby torches, hearths, and wax candles. |
+| **Gameplay** | Relight Unlit Flames | On | Use Item button (or mainhand Attack with no weapon drawn) relights nearby torches, hearths, and wax candles. |
 
 ## Installation
 
-1. Download `ae_lantern-<version>.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
-2. Extract the zip directly into your *Thief: The Dark Project Remastered* install folder so `mods/ae_lantern.kpf` merges into place:
+### Recommended: Amethyst Mod Manager (AMM)
+
+1. Download `ae_lantern-0.1.0-beta.1.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
+2. Add and enable it in **Amethyst Mod Manager** using the Thief Remastered handler.
+3. Launch the game.
+
+### Manual Install
+
+1. Download `ae_lantern-0.1.0-beta.1.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
+2. Extract the zip directly into your *Thief: The Dark Project Remastered* install folder (`$GAME_DIR`) so `mods/ae_lantern.kpf` merges into place:
    - **Steam (Windows):** `C:\Program Files (x86)\Steam\steamapps\common\Thief The Dark Project Remastered\`
    - **GOG (Windows):** your chosen GOG Galaxy install folder for *Thief: The Dark Project Remastered*
    - **Steam (Linux / Steam Deck):** Right-click the game in Steam → **Manage** → **Browse local files** (`~/.local/share/Steam/steamapps/common/Thief The Dark Project Remastered/`).
    - **GOG (Linux via Heroic / Lutris):** Open the game's folder from your launcher's settings menu.
-3. Launch the game and enable **Lantern (`ae_lantern.kpf`)** under **Extras** → **Mods**, then apply changes.
-4. *(Recommended)* Install [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm) and bind **Toggle Lantern** under **MCM → Lantern**, or select the lantern from the Items Wheel (or item inventory).
+3. Launch the game and enable **Lantern (`ae_lantern.kpf`)** under **Extras → Mods**, then click **Apply**.
+4. *(Recommended)* Install [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm) and bind **Toggle Lantern** under **Extras → Mod Config → Lantern**, or select the lantern from the Items Wheel (or item inventory).
 
-*(On Steam Deck or controllers, you can bind **Toggle Lantern (Gamepad)** in MCM or map a Steam Input button to the chosen keyboard key.)*
+No `local/` folder setup or `-local` launch option is needed. On Steam Deck or controllers, you can bind **Toggle Lantern (Gamepad)** in MCM or map a Steam Input button to the chosen keyboard key.
 
 ## Limitations (Beta)
 
@@ -59,12 +69,22 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 
 ## Advanced Install
 
-### Config / Save Paths (Linux & Proton)
+### Config / Save Paths (Windows, Wine & Steam Proton)
 
-- **Steam (Proton):** `~/.local/share/Steam/steamapps/compatdata/4200960/pfx/drive_c/users/steamuser/Saved Games/Nightdive Studios/Thief Remastered/`
 - **Windows / Wine:** `%USERPROFILE%\Saved Games\Nightdive Studios\Thief Remastered\`
+- **Steam (Linux / Proton):** `~/.local/share/Steam/steamapps/compatdata/4200960/pfx/drive_c/users/steamuser/Saved Games/Nightdive Studios/Thief Remastered/`
 
 To bind a hotkey manually without MCM, add a line such as `bind f "set ae_lantern_toggle 1"` to `user.bnd` in that folder.
+
+### Optional: Generate Closed-Fist Companion (`ae_lantern_fist.zip`)
+
+The standalone mod works without any extra files. If you want Garrett's raised closed-fist hand holding the lantern when no weapon is drawn, generate `ae_lantern_fist.zip` locally from your own installed `mods/thiefee.kpf`:
+
+```sh
+python3 scripts/patch_closed_fist.py --game-dir "$GAME_DIR"
+```
+
+This reads `mods/thiefee.kpf` read-only and writes `dist/ae_lantern_fist.zip` containing `mods/ae_lantern_fist.kpf`. Extract it into `$GAME_DIR/` and enable **Lantern Closed Fist** under **Extras → Mods** alongside **Lantern**.
 
 ### Build from Source
 
@@ -78,14 +98,15 @@ Outputs `dist/ae_lantern.kpf` (`ZIP_STORED`) and `dist/ae_lantern-<version>.zip`
 
 ## Changelog
 
-### `0.1.0-beta.1` *(implemented, pending human playtesting)*
+### `0.1.0-beta.1` *(initial beta; relighting fix pending human playtesting)*
 
 - Initial clean-room release packaged as a standalone `.kpf` archive (`mods/ae_lantern.kpf`) with no installer, no native DLL, and no `base.kpf` modifications.
-- Added procedural Victorian streetlamp-head lantern models (`aelant.bin` and grip-anchored `aelanth.bin`) with iron, brass, glowing leaded glass, flame, and stitched leather hanging strap textures.
-- Added Garrett's native bare hand and arm (`armbh`) driven by blackjack draw/idle/relight/stow animations with the lantern strap anchored to the hand (plus a **Show Hand & Arm** MCM toggle; shifts to the left standalone when a weapon is drawn).
-- Added dynamic `SelfLit` lighting with wall-clearance clipping, close-wall dampening, draw/stow fade, and optional flicker.
-- Added stealth light-gem visibility scaling, underwater auto-dousing, and torch/hearth/decorative-candle relighting.
-- Added MCM page for keybinds, model selection, color presets/custom hue & saturation, brightness, range, and gameplay toggles.
+- Added procedural Victorian streetlamp-head lantern models (`aelant.bin` and grip-anchored `aelanth.bin`) with iron, brass, glowing leaded glass, flame, and stitched leather strap textures, floating smoothly on the right and shifting smoothly to the left offhand when a weapon is drawn.
+- Added four selectable lantern models in MCM (`Streetlamp Head`, `Classic Lantern`, `Iron Lantern`, and `Hanging Lamp`) with aligned grip offsets and automatic Items Wheel / HUD preview synchronization.
+- Added a live candle-flame particle effect to the `Hanging Lamp` (`hlamp`) preset and rotated its chains 45° so they frame the flame clearly.
+- Added support for an optional locally generated closed-fist hand companion (`ae_lantern_fist.kpf` via `scripts/patch_closed_fist.py`), gated cleanly behind **Show Hand & Arm**.
+- Added flame-tracked dynamic `SelfLit` lighting with wall-clearance clipping, close-wall dampening, draw/stow fade, color presets/custom hue & saturation, brightness/range scaling, and optional flicker.
+- Added stealth light-gem visibility scaling, underwater auto-dousing, and torch/hearth/decorative-candle relighting (triggered via Use Item or mainhand Attack with no weapon drawn).
 - Placed the lantern in the item slot (`InvType = Item`) so it appears natively on the Items Wheel and leaves the weapon slot free.
 
 ## AI Notice
