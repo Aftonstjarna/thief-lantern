@@ -124,6 +124,10 @@ g_AELantern <- {
 	sideTarget = -0.46,
 	sideAt = 0,
 	lungeAt = -1,
+	walkLastPos = null,
+	walkLastAt = -1,
+	walkAmp = 0.0,
+	walkPhase = 0.0,
 	lastPower = -1,
 	lastRadius = -1.0,
 	lastHue = -1.0,
@@ -512,11 +516,25 @@ function AEL_ApplyLightParams(lightObj, power, radius, col) {
 	AEL_SetPower(power);
 }
 
+function AEL_SetMeshExtraLight(obj, amount) {
+	if (obj <= 0 || !Object.Exists(obj)) return;
+	try {
+		if (!Property.Possessed(obj, "ExtraLight")) {
+			if (amount <= 0.0) return;
+			Property.Add(obj, "ExtraLight");
+		}
+		local cur = Property.Get(obj, "ExtraLight", "Amount (-1..1)");
+		if (cur == null || fabs(cur - amount) > 0.005) {
+			Property.Set(obj, "ExtraLight", "Amount (-1..1)", amount);
+			Property.Set(obj, "ExtraLight", "Additive?", 1);
+		}
+	} catch (e) {}
+}
+
 function AEL_ConfigureWorldLantern(item, lit) {
 	if (item <= 0 || !Object.Exists(item)) return;
 	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
 	local wantModel = preset[0];
-	local wantSelfLit = lit ? 120 : 0;
 	local modelChanged = g_AELantern.worldModelName != wantModel;
 	if (modelChanged) {
 		try { Object.SetTransience(item, false); } catch (e) {}
@@ -532,16 +550,13 @@ function AEL_ConfigureWorldLantern(item, lit) {
 			if (!Property.Possessed(item, "HasRefs") || Property.Get(item, "HasRefs", "") != 1)
 				Property.Set(item, "HasRefs", "", 1);
 		} catch (e) {}
-		try {
-			if (!Property.Possessed(item, "SelfLitRad") || Property.Get(item, "SelfLitRad", "") != 0.0)
-				Property.Set(item, "SelfLitRad", "", 0.0);
-		} catch (e) {}
 		g_AELantern.worldModelName = wantModel;
 	}
 	try {
-		if (!Property.Possessed(item, "SelfLit") || Property.Get(item, "SelfLit", "") != wantSelfLit)
-			Property.Set(item, "SelfLit", "", wantSelfLit);
+		if (Property.Possessed(item, "SelfLit") && Property.Get(item, "SelfLit", "") != 0)
+			Property.Set(item, "SelfLit", "", 0);
 	} catch (e) {}
+	AEL_SetMeshExtraLight(item, lit ? 0.35 : 0.0);
 	if (g_AELantern.waterSubbedItem != item) {
 		g_AELantern.waterSubbedItem = item;
 		try {
@@ -577,6 +592,10 @@ function AEL_OnLanternDropped(player, item, now) {
 	g_AELantern.poseHeight = 0.0;
 	g_AELantern.sideAt = 0;
 	g_AELantern.lungeAt = -1;
+	g_AELantern.walkLastPos = null;
+	g_AELantern.walkLastAt = -1;
+	g_AELantern.walkAmp = 0.0;
+	g_AELantern.walkPhase = 0.0;
 	AEL_ConfigureWorldLantern(item, g_AELantern.worldLit && g_AELantern.cfgEnabled);
 	if (!g_AELantern.worldLit) {
 		AEL_HideFlameFX();
@@ -599,6 +618,7 @@ function AEL_OnLanternPickedUp(player, item, now) {
 		if (Property.Possessed(item, "SelfLit"))
 			Property.Set(item, "SelfLit", "", 0);
 	} catch (e) {}
+	AEL_SetMeshExtraLight(item, 0.0);
 	AEL_PrepareGear(item);
 	local restoreLit = wasWorldLit && g_AELantern.cfgEnabled && !g_AELantern.submerged;
 	if (g_AELantern.cfgMode == 1) {
@@ -620,6 +640,7 @@ function AEL_DouseWorldLantern(item) {
 	g_AELantern.worldLit = false;
 	try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
 	try { Property.Set(item, "SelfLit", "", 0); } catch (e) {}
+	AEL_SetMeshExtraLight(item, 0.0);
 	AEL_HideFlameFX();
 	AEL_HideLight();
 	try { Sound.PlayAtObject(item, "douse1", item, 0); } catch (e) {}
@@ -789,6 +810,10 @@ function AEL_SetRaised(wanted, now) {
 	g_AELantern.raised = wanted;
 	if (!wanted) {
 		g_AELantern.lungeAt = -1;
+		g_AELantern.walkLastPos = null;
+		g_AELantern.walkLastAt = -1;
+		g_AELantern.walkAmp = 0.0;
+		g_AELantern.walkPhase = 0.0;
 		if (g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0) {
 			if (g_AELantern.armHost > 0 && Object.Exists(g_AELantern.armHost)) {
 				try { Weapon.UnEquip(g_AELantern.armHost); } catch (e) {}
@@ -933,8 +958,9 @@ function AEL_EnsureViewModel(eye, useArm) {
 		Property.Set(o, "RenderType", "", 0);
 		Property.Set(o, "HasRefs", "", wantRefs);
 		Property.Set(o, "Scale", "", vector(scaleVal, scaleVal, scaleVal));
-		Property.Set(o, "SelfLit", "", 120);
-		Property.Set(o, "SelfLitRad", "", 0.0);
+		Property.Add(o, "ExtraLight");
+		Property.Set(o, "ExtraLight", "Amount (-1..1)", 0.30);
+		Property.Set(o, "ExtraLight", "Additive?", 1);
 		Object.Teleport(o, eye, vector(0.0, 0.0, Camera.GetFacing().z));
 		Object.EndCreate(o);
 		g_AELantern.viewObj = o;
@@ -1023,16 +1049,37 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 	local eye = Camera.GetPosition();
 	local camAng = Camera.GetFacing();
 
-	local speed = 0.0;
-	try {
-		local vel = Property.Get(player, "PhysState", "Velocity");
-		if (vel != null)
-			speed = sqrt(vel.x * vel.x + vel.y * vel.y);
-	} catch (e) {}
-	local walkAmp = AEL_Clamp(speed / 12.0, 0.0, 1.0);
-	local tSec = (now % 600000) / 1000.0;
-	local swayY = sin(tSec * 1.45) * 0.018 + sin(tSec * 6.5) * 0.032 * walkAmp;
-	local swayZ = sin(tSec * 2.10) * 0.016 + fabs(sin(tSec * 6.5)) * 0.036 * walkAmp;
+	local ppos = Object.Position(player);
+	local targetWalk = 0.0;
+	local dt = 0.0;
+	if (g_AELantern.walkLastPos != null && g_AELantern.walkLastAt >= 0 && now > g_AELantern.walkLastAt) {
+		dt = (now - g_AELantern.walkLastAt) / 1000.0;
+		if (dt > 0.001 && dt < 0.25) {
+			local dx = ppos.x - g_AELantern.walkLastPos.x;
+			local dy = ppos.y - g_AELantern.walkLastPos.y;
+			local speed = sqrt(dx * dx + dy * dy) / dt;
+			if (speed > 0.75)
+				targetWalk = AEL_Clamp((speed - 0.75) / 11.25, 0.0, 1.0);
+		}
+	}
+	g_AELantern.walkLastPos = ppos;
+	g_AELantern.walkLastAt = now;
+	if (dt > 0.0 && dt < 0.25) {
+		local rate = targetWalk > g_AELantern.walkAmp ? 12.0 : 10.0;
+		local blend = 1.0 - exp(-dt * rate);
+		g_AELantern.walkAmp += (targetWalk - g_AELantern.walkAmp) * blend;
+		if (targetWalk == 0.0 && g_AELantern.walkAmp < 0.005)
+			g_AELantern.walkAmp = 0.0;
+		if (g_AELantern.walkAmp > 0.0)
+			g_AELantern.walkPhase += dt * 6.5;
+		else
+			g_AELantern.walkPhase = 0.0;
+	} else if (dt >= 0.25) {
+		g_AELantern.walkAmp = 0.0;
+		g_AELantern.walkPhase = 0.0;
+	}
+	local swayY = sin(g_AELantern.walkPhase) * 0.028 * g_AELantern.walkAmp;
+	local swayZ = fabs(sin(g_AELantern.walkPhase)) * 0.032 * g_AELantern.walkAmp;
 
 	local lungeX = 0.0;
 	local lungeZ = 0.0;
@@ -2063,6 +2110,10 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.sideFrom = -0.46;
 				g_AELantern.sideTarget = -0.46;
 				g_AELantern.sideAt = 0;
+				g_AELantern.walkLastPos = null;
+				g_AELantern.walkLastAt = -1;
+				g_AELantern.walkAmp = 0.0;
+				g_AELantern.walkPhase = 0.0;
 				g_AELantern.visSaved = null;
 				g_AELantern.finalSamplePending = false;
 				g_AELantern.lastAir = null;

@@ -422,12 +422,24 @@ class TestLanternMesh(unittest.TestCase):
             "AE_LanternArmHost",
             "AEL_EnsureArmHost",
             "Weapon.Equip(host, 1)",
+            "AEL_SetMeshExtraLight",
+            "Amount (-1..1)",
+            "Additive?",
+            "walkLastPos",
+            "walkPhase",
         ):
             self.assertIn(token, nut)
 
         self.assertNotIn("Physics.DeregisterModel", nut)
         self.assertNotIn("AEL_ApplyWorldPhysics", nut)
         self.assertNotIn("Weapon.Equip(g_AELantern.carried", nut)
+        self.assertNotIn('Property.Set(o, "SelfLit", "", 120)', nut)
+        self.assertNotIn("wantSelfLit", nut)
+
+        held_match = re.search(r"function AEL_UpdateHeldAndLight\(player, now, height\)\s*\{(.*?)\n\}", nut, re.S)
+        self.assertIsNotNone(held_match)
+        self.assertNotIn('Property.Get(player, "PhysState", "Velocity")', held_match.group(1))
+        self.assertNotIn("sin(tSec * 1.45)", held_match.group(1))
 
         rel_match = re.search(r"function AEL_ReleasePlyrArm\(player, handoffWeapon = 0\)\s*\{(.*?)\n\}", nut, re.S)
         self.assertIsNotNone(rel_match)
