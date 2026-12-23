@@ -1,7 +1,7 @@
 # Lantern (`ae_lantern.kpf`)
 
 **Author:** Aftonstjarna
-**Status:** v1.1.0
+**Status:** v1.1.1
 
 A portable lantern mod for *Thief: The Dark Project Remastered*. Adds a handheld streetlamp-head lantern to the Items Wheel and item slot (leaving your weapon slot free) with dynamic lighting, droppable world light, selectable activation modes, a light-only hotkey toggle, stealth visibility scaling, underwater auto-dousing, flame relighting, and live in-game settings via [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mcm).
 
@@ -51,13 +51,13 @@ Requires [Mod Configuration Menu (MCM)](https://github.com/Aftonstjarna/thief-mc
 
 ### Recommended: Amethyst Mod Manager (AMM)
 
-1. Download `ae_lantern-1.1.0.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
+1. Download `ae_lantern-1.1.1.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
 2. Add and enable it in **Amethyst Mod Manager** using the Thief Remastered handler.
 3. Launch the game.
 
 ### Manual Install
 
-1. Download `ae_lantern-1.1.0.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
+1. Download `ae_lantern-1.1.1.zip` from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page.
 2. Extract the zip directly into your *Thief: The Dark Project Remastered* install folder (`$GAME_DIR`) so `mods/ae_lantern.kpf` merges into place:
    - **Steam (Windows):** `C:\Program Files (x86)\Steam\steamapps\common\Thief The Dark Project Remastered\`
    - **GOG (Windows):** your chosen GOG Galaxy install folder for *Thief: The Dark Project Remastered*
@@ -102,6 +102,11 @@ python3 pack.py
 Outputs `dist/ae_lantern.kpf` (`ZIP_STORED`) and `dist/ae_lantern-<version>.zip` (`ZIP_DEFLATED`, root-extract layout containing `mods/ae_lantern.kpf`).
 
 ## Changelog
+
+### `1.1.1`
+
+- Fixed color mixing where the held or dropped lantern mesh emitted a secondary pure-white short-range light on top of the configured colored light, especially visible with saturated colors such as red or blue.
+- Fixed the handheld lantern continuing to bob as if walking while Garrett is standing still; sway now tracks actual horizontal movement and settles completely when stationary.
 
 ### `1.1.0`
 
