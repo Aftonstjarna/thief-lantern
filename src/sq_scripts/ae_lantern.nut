@@ -21,6 +21,8 @@ const AEL_BASE_RADIUS = 32.0;
 const AEL_BASE_POWER = 165.0;
 const AEL_ITEM_ARCH = "AE_LanternItem";
 const AEL_META_PLAYER = "M-AE_LanternPlayer";
+const AEL_QUEST_MANUAL_LIT = "AE_LanternManualLit";
+const AEL_QUEST_WORLD_LIT = "AE_LanternWorldLit";
 const AEL_LIGHT_NAME = "AE_LanternLight";
 const AEL_VIEW_NAME = "AE_LanternView";
 const AEL_FLAME_NAME = "AE_LanternFlame";
@@ -32,12 +34,12 @@ const AEL_ATTACH_JOINT = 12;          // Right Fingers
 const AEL_DET_TYPE_JOINT = 2;         // DetailAttachement.Type = Joint
 const AEL_DET_FLAGS = 3;              // No Auto-Delete (1) | No Joint Rot (2)
 
-// Handheld model presets: [standaloneModel, heldAttachedModel, standaloneScale, attachedScale, standaloneFlameZ, attachedFlameZ, attachRelZ, attachYawOffset]
+// Handheld model presets: [standaloneModel, heldAttachedModel, standaloneScale, attachedScale, standaloneFlameZ, attachedFlameZ, attachRelZ, attachYawOffset, worldScale, worldFlameZ]
 g_AEL_Models <- [
-	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734,  0.000,  0.0],
-	["lantern", "lantern", 0.42, 0.78, -0.108, -0.201, -0.406, 90.0],
-	["roblant", "roblant", 0.36, 0.67, -0.167, -0.311, -0.295,  0.0],
-	["hlamp",   "hlamp",   0.19, 0.34, -0.072, -0.129, -0.510, 45.0]
+	["aelant",  "aelanth", 0.58, 1.08, -0.011, -0.734,  0.000,  0.0, 0.78, -0.015],
+	["lantern", "lantern", 0.42, 0.78, -0.108, -0.201, -0.406, 90.0, 0.60, -0.154],
+	["roblant", "roblant", 0.36, 0.67, -0.167, -0.311, -0.295,  0.0, 0.50, -0.232],
+	["hlamp",   "hlamp",   0.19, 0.34, -0.072, -0.129, -0.510, 45.0, 0.28, -0.106]
 ];
 
 // Color presets: [hue, saturation]
@@ -81,10 +83,20 @@ g_AELantern <- {
 	cfgDouse = true,
 	cfgRelight = true,
 	cfgDebug = false,
+	cfgMode = 0,
+	cfgDroppable = true,
+	prevMode = -1,
+	prevDroppable = null,
 
 	// Runtime objects & state
 	carried = 0,
 	carriedModelName = "",
+	worldLantern = 0,
+	worldLit = false,
+	worldModelName = "",
+	worldScale = 0.0,
+	pendingDrop = 0,
+	manualLit = false,
 	viewObj = 0,
 	viewModelName = "",
 	viewScale = 0.0,
@@ -124,6 +136,7 @@ g_AELantern <- {
 	// Underwater & relight state
 	lastAir = null,
 	submerged = false,
+	lastUseAt = -1,
 	lastIgniteAt = -1,
 	relightPool = null,
 	relightRefreshAt = 0,
@@ -132,7 +145,8 @@ g_AELantern <- {
 	wickFX = null,
 
 	// Save snapshot
-	savedDrawn = false
+	savedDrawn = false,
+	savedWorldLit = false
 };
 
 function AEL_ObjId(v) {
@@ -191,6 +205,15 @@ function AEL_PollConfig(now) {
 	g_AELantern.cfgDouse = AEL_GetCfgInt("ae_lantern_douse", 1) != 0;
 	g_AELantern.cfgRelight = AEL_GetCfgInt("ae_lantern_relight", 1) != 0;
 	g_AELantern.cfgDebug = AEL_GetCfgInt("ae_lantern_debug", 0) != 0;
+	g_AELantern.cfgMode = AEL_Clamp(AEL_GetCfgInt("ae_lantern_mode", 0), 0, 1).tointeger();
+	g_AELantern.cfgDroppable = AEL_GetCfgInt("ae_lantern_droppable", 1) != 0;
+	if (g_AELantern.prevMode >= 0 && g_AELantern.cfgMode != g_AELantern.prevMode) {
+		if (g_AELantern.prevMode == 0 && g_AELantern.cfgMode == 1 && g_AELantern.raised) {
+			g_AELantern.manualLit = true;
+			try { Quest.Set(AEL_QUEST_MANUAL_LIT, 1); } catch (e) {}
+		}
+	}
+	g_AELantern.prevMode = g_AELantern.cfgMode;
 }
 
 function AEL_CurrentColor() {
@@ -348,6 +371,48 @@ function AEL_ReleaseVisibility(player, now) {
 	g_AELantern.finalSamplePending = false;
 }
 
+function AEL_SyncDropSetting(force = false) {
+	if (!force && g_AELantern.prevDroppable == g_AELantern.cfgDroppable)
+		return;
+	local noDrop = g_AELantern.cfgDroppable ? 0 : 1;
+	local targets = [];
+	local arch = AEL_ObjId(Object.Named(AEL_ITEM_ARCH));
+	if (arch < 0) targets.append(arch);
+	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried))
+		targets.append(g_AELantern.carried);
+	if (g_AELantern.worldLantern > 0 && Object.Exists(g_AELantern.worldLantern))
+		targets.append(g_AELantern.worldLantern);
+	foreach (obj in targets) {
+		try {
+			if (!Property.Possessed(obj, "NoDrop") || Property.Get(obj, "NoDrop", "") != noDrop)
+				Property.Set(obj, "NoDrop", "", noDrop);
+		} catch (e) {}
+	}
+	g_AELantern.prevDroppable = g_AELantern.cfgDroppable;
+}
+
+function AEL_IsContainedBy(item, holder) {
+	if (item <= 0 || holder <= 0 || !Object.Exists(item) || !Object.Exists(holder))
+		return false;
+	try {
+		return !!Link.GetOne("Contains", holder, item);
+	} catch (e) {}
+	return false;
+}
+
+function AEL_FindWorldLantern(player) {
+	local arch = AEL_ObjId(Object.Named(AEL_ITEM_ARCH));
+	if (arch >= 0) return 0;
+	try {
+		foreach (rawId in Object.GetDescendants(arch)) {
+			local id = AEL_ObjId(rawId);
+			if (id > 0 && Object.Exists(id) && !AEL_IsContainedBy(id, player))
+				return id;
+		}
+	} catch (e) {}
+	return 0;
+}
+
 function AEL_PrepareGear(item) {
 	try { Object.SetTransience(item, true); } catch (e) {}
 	try {
@@ -365,6 +430,7 @@ function AEL_PrepareGear(item) {
 		} catch (e) {}
 	}
 	g_AELantern.carriedModelName = "";
+	AEL_SyncDropSetting(true);
 }
 
 function AEL_FindCarriedLantern(player) {
@@ -379,12 +445,22 @@ function AEL_FindCarriedLantern(player) {
 }
 
 function AEL_EnsureInventory(player) {
-	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried))
+	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried) && AEL_IsContainedBy(g_AELantern.carried, player))
 		return false;
 	local existing = AEL_FindCarriedLantern(player);
 	if (existing > 0) {
 		g_AELantern.carried = existing;
 		AEL_PrepareGear(existing);
+		return false;
+	}
+	if (g_AELantern.worldLantern > 0 && Object.Exists(g_AELantern.worldLantern) && !AEL_IsContainedBy(g_AELantern.worldLantern, player)) {
+		g_AELantern.carried = 0;
+		return false;
+	}
+	local worldExisting = AEL_FindWorldLantern(player);
+	if (worldExisting > 0) {
+		g_AELantern.worldLantern = worldExisting;
+		g_AELantern.carried = 0;
 		return false;
 	}
 	local arch = AEL_ObjId(Object.Named(AEL_ITEM_ARCH));
@@ -397,6 +473,219 @@ function AEL_EnsureInventory(player) {
 	g_AELantern.carried = item;
 	AEL_PrepareGear(item);
 	return true;
+}
+
+function AEL_ApplyLightParams(lightObj, power, radius, col) {
+	local hue = col[0];
+	local sat = col[1];
+	if (fabs(hue - g_AELantern.lastHue) > 0.001 || fabs(sat - g_AELantern.lastSat) > 0.001) {
+		if (!Property.Possessed(lightObj, "LightColor"))
+			Property.Add(lightObj, "LightColor");
+		Property.Set(lightObj, "LightColor", "hue", hue);
+		Property.Set(lightObj, "LightColor", "saturation", sat);
+		g_AELantern.lastHue = hue;
+		g_AELantern.lastSat = sat;
+	}
+	if (fabs(radius - g_AELantern.lastRadius) > 0.05) {
+		Property.Set(lightObj, "SelfLitRad", "", radius);
+		g_AELantern.lastRadius = radius;
+	}
+	if (power < 1) power = 1;
+	AEL_SetPower(power);
+}
+
+function AEL_ConfigureWorldLantern(item, lit, resetPhysics) {
+	if (item <= 0 || !Object.Exists(item)) return;
+	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
+	local wantModel = preset[0];
+	local wantScale = preset[8];
+	local wantSelfLit = lit ? 120 : 0;
+	try { Object.SetTransience(item, false); } catch (e) {}
+	try {
+		if (!Property.Possessed(item, "ModelName") || Property.Get(item, "ModelName", "") != wantModel)
+			Property.Set(item, "ModelName", "", wantModel);
+	} catch (e) {}
+	try {
+		if (!Property.Possessed(item, "RenderType") || Property.Get(item, "RenderType", "") != 0)
+			Property.Set(item, "RenderType", "", 0);
+	} catch (e) {}
+	try {
+		if (!Property.Possessed(item, "HasRefs") || Property.Get(item, "HasRefs", "") != 1)
+			Property.Set(item, "HasRefs", "", 1);
+	} catch (e) {}
+	try {
+		if (!Property.Possessed(item, "SelfLit") || Property.Get(item, "SelfLit", "") != wantSelfLit)
+			Property.Set(item, "SelfLit", "", wantSelfLit);
+	} catch (e) {}
+	try {
+		if (!Property.Possessed(item, "SelfLitRad") || Property.Get(item, "SelfLitRad", "") != 0.0)
+			Property.Set(item, "SelfLitRad", "", 0.0);
+	} catch (e) {}
+
+	local needPhys = resetPhysics || g_AELantern.worldModelName != wantModel || fabs(g_AELantern.worldScale - wantScale) > 0.001;
+	if (needPhys) {
+		local savedVel = null;
+		local pos = Object.Position(item);
+		local fac = Object.Facing(item);
+		try {
+			if (Property.Possessed(item, "PhysState")) {
+				local v = Property.Get(item, "PhysState", "Velocity");
+				if (v != null && v.Dot(v) > 0.0001) savedVel = v;
+			}
+		} catch (e) {}
+		try { Physics.DeregisterModel(item); } catch (e) {}
+		try {
+			if (Property.Possessed(item, "PhysDims"))
+				Property.Remove(item, "PhysDims");
+		} catch (e) {}
+		try {
+			Property.Set(item, "Scale", "", vector(wantScale, wantScale, wantScale));
+		} catch (e) {}
+		try {
+			Object.Teleport(item, pos, vector(0.0, 0.0, fac.z));
+		} catch (e) {}
+		try {
+			if (!Property.Possessed(item, "PhysType"))
+				Property.Add(item, "PhysType");
+			Property.Set(item, "PhysType", "Type", 0);
+			Property.Set(item, "PhysType", "# Submodels", 6);
+			Property.Set(item, "PhysType", "Remove on Sleep", 0);
+		} catch (e) {}
+		try {
+			if (!Property.Possessed(item, "PhysAttr"))
+				Property.Add(item, "PhysAttr");
+			Property.Set(item, "PhysAttr", "Gravity %", 100.0);
+			Property.Set(item, "PhysAttr", "Mass", 8.0);
+			Property.Set(item, "PhysAttr", "Density", 2.0);
+			Property.Set(item, "PhysAttr", "Elasticity", 0.05);
+			Property.Set(item, "PhysAttr", "Base Friction", 0.95);
+			Property.Set(item, "PhysAttr", "Rotation Axes", 4);
+			Property.Set(item, "PhysAttr", "Rest Axes", 4);
+		} catch (e) {}
+		if (savedVel != null) {
+			try {
+				Property.Set(item, "PhysState", "Velocity", savedVel);
+			} catch (e) {}
+		}
+		g_AELantern.worldModelName = wantModel;
+		g_AELantern.worldScale = wantScale;
+		try {
+			local water = AEL_ObjId(Object.Named("WaterStim"));
+			if (water < 0)
+				ActReact.SubscribeToStimulus(item, water);
+		} catch (e) {}
+	}
+}
+
+function AEL_OnLanternDropped(player, item, now) {
+	if (item <= 0) return;
+	if (g_AELantern.worldLantern == item && g_AELantern.carried == 0)
+		return;
+	local wasLit = g_AELantern.cfgMode == 1
+		? (g_AELantern.manualLit || g_AELantern.raised || g_AELantern.poseHeight > 0.08)
+		: (g_AELantern.raised || g_AELantern.poseHeight > 0.08);
+	g_AELantern.worldLantern = item;
+	g_AELantern.carried = 0;
+	g_AELantern.pendingDrop = item;
+	g_AELantern.worldModelName = "";
+	g_AELantern.worldScale = 0.0;
+	g_AELantern.worldLit = wasLit && g_AELantern.cfgEnabled && !g_AELantern.submerged;
+	try { Quest.Set(AEL_QUEST_WORLD_LIT, g_AELantern.worldLit ? 1 : 0); } catch (e) {}
+	g_AELantern.manualLit = false;
+	try { Quest.Set(AEL_QUEST_MANUAL_LIT, 0); } catch (e) {}
+	g_AELantern.raised = false;
+	g_AELantern.poseHeight = 0.0;
+	g_AELantern.sideAt = 0;
+	g_AELantern.lungeAt = -1;
+	AEL_HideViewModel(player);
+	AEL_ReleaseVisibility(player, now);
+	if (!g_AELantern.worldLit) {
+		AEL_HideFlameFX();
+		AEL_HideLight();
+	}
+}
+
+function AEL_OnLanternPickedUp(player, item, now) {
+	if (item <= 0) return;
+	local wasWorldLit = g_AELantern.worldLit;
+	g_AELantern.worldLantern = 0;
+	g_AELantern.pendingDrop = 0;
+	g_AELantern.worldLit = false;
+	g_AELantern.worldModelName = "";
+	g_AELantern.worldScale = 0.0;
+	try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
+	g_AELantern.carried = item;
+	try { Object.SetTransience(item, true); } catch (e) {}
+	try {
+		if (Property.Possessed(item, "SelfLit"))
+			Property.Set(item, "SelfLit", "", 0);
+	} catch (e) {}
+	try {
+		if (Property.Possessed(item, "Scale"))
+			Property.Remove(item, "Scale");
+	} catch (e) {}
+	AEL_PrepareGear(item);
+	local restoreLit = wasWorldLit && g_AELantern.cfgEnabled && !g_AELantern.submerged;
+	if (g_AELantern.cfgMode == 1) {
+		g_AELantern.manualLit = restoreLit;
+		try { Quest.Set(AEL_QUEST_MANUAL_LIT, restoreLit ? 1 : 0); } catch (e) {}
+		if (restoreLit) {
+			try { DarkUI.InvSelect(item); } catch (e) {}
+		}
+	} else {
+		if (restoreLit) {
+			try { DarkUI.InvSelect(item); } catch (e) {}
+		}
+	}
+}
+
+function AEL_DouseWorldLantern(item) {
+	if (item <= 0 || item != g_AELantern.worldLantern || !g_AELantern.worldLit)
+		return;
+	g_AELantern.worldLit = false;
+	try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
+	try { Property.Set(item, "SelfLit", "", 0); } catch (e) {}
+	AEL_HideFlameFX();
+	AEL_HideLight();
+	try { Sound.PlayAtObject(item, "douse1", item, 0); } catch (e) {}
+}
+
+function AEL_UpdateWorldLantern(player, now) {
+	local w = g_AELantern.worldLantern;
+	if (w <= 0 || !Object.Exists(w) || AEL_IsContainedBy(w, player))
+		return;
+	if (g_AELantern.pendingDrop == w) {
+		g_AELantern.pendingDrop = 0;
+		AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled, true);
+	} else {
+		AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled, false);
+	}
+	AEL_HideViewModel(player);
+	AEL_ReleaseVisibility(player, now);
+	if (!g_AELantern.worldLit || !g_AELantern.cfgEnabled) {
+		AEL_HideFlameFX();
+		AEL_HideLight();
+		return;
+	}
+	local preset = g_AEL_Models[g_AELantern.cfgModelIdx];
+	local wpos = Object.Position(w);
+	if (!AEL_EnsureLight(wpos))
+		return;
+	local flamePos = wpos + vector(0.0, 0.0, preset[9]);
+	Object.Teleport(g_AELantern.lightObj, flamePos, vector(0.0, 0.0, 0.0));
+	if (preset[0] == "hlamp") {
+		local wickPos = wpos + vector(0.0, 0.0, AEL_HLAMP_WICK_Z * preset[8]);
+		if (AEL_EnsureFlameFX(wickPos, preset[8]))
+			Object.Teleport(g_AELantern.flameObj, wickPos, vector(0.0, 0.0, 0.0));
+	} else {
+		AEL_HideFlameFX();
+	}
+	local col = AEL_CurrentColor();
+	local radius = AEL_BASE_RADIUS * (g_AELantern.cfgRange / 100.0);
+	local flicker = AEL_FlameLevel(now);
+	local brightScale = g_AELantern.cfgBrightness / 100.0;
+	local power = (AEL_BASE_POWER * brightScale * 0.90 * flicker + 0.5).tointeger();
+	AEL_ApplyLightParams(g_AELantern.lightObj, power, radius, col);
 }
 
 function AEL_SyncCarriedModel() {
@@ -434,7 +723,7 @@ function AEL_ClearDistance(player, start, axis, reach) {
 	local hitObj = object();
 	local ok = Engine.ObjRaycast(start, end, hit, hitObj, 0, 2, player, null);
 	local id = AEL_ObjId(hitObj);
-	local ignored = (id > 0) && (id == player || id == g_AELantern.carried || id == g_AELantern.viewObj || id == g_AELantern.lightObj || id == g_AELantern.flameObj);
+	local ignored = (id > 0) && (id == player || id == g_AELantern.carried || id == g_AELantern.worldLantern || id == g_AELantern.viewObj || id == g_AELantern.lightObj || id == g_AELantern.flameObj);
 	if (ok && !ignored) {
 		local d = (hit - start).Dot(axis);
 		if (d >= 0.0 && d < reach) reach = d;
@@ -871,30 +1160,13 @@ function AEL_UpdateHeldAndLight(player, now, height) {
 	}
 
 	local col = AEL_CurrentColor();
-	local hue = col[0];
-	local sat = col[1];
-	if (fabs(hue - g_AELantern.lastHue) > 0.001 || fabs(sat - g_AELantern.lastSat) > 0.001) {
-		if (!Property.Possessed(g_AELantern.lightObj, "LightColor"))
-			Property.Add(g_AELantern.lightObj, "LightColor");
-		Property.Set(g_AELantern.lightObj, "LightColor", "hue", hue);
-		Property.Set(g_AELantern.lightObj, "LightColor", "saturation", sat);
-		g_AELantern.lastHue = hue;
-		g_AELantern.lastSat = sat;
-	}
-
 	local radius = AEL_BASE_RADIUS * (g_AELantern.cfgRange / 100.0);
-	if (fabs(radius - g_AELantern.lastRadius) > 0.05) {
-		Property.Set(g_AELantern.lightObj, "SelfLitRad", "", radius);
-		g_AELantern.lastRadius = radius;
-	}
-
 	local gain = AEL_SurfaceGain(player, now, flamePos, eye);
 	local fade = AEL_Ease(AEL_Clamp((height - 0.08) / 0.92, 0.0, 1.0));
 	local flicker = AEL_FlameLevel(now);
 	local brightScale = g_AELantern.cfgBrightness / 100.0;
 	local power = (AEL_BASE_POWER * brightScale * gain * fade * flicker + 0.5).tointeger();
-	if (power < 1) power = 1;
-	AEL_SetPower(power);
+	AEL_ApplyLightParams(g_AELantern.lightObj, power, radius, col);
 	return true;
 }
 
@@ -955,6 +1227,8 @@ function AEL_CheckUnderwater(player) {
 
 function AEL_Douse(player, now) {
 	local wasLit = g_AELantern.lastPower > 0 && g_AELantern.poseHeight > 0.12;
+	g_AELantern.manualLit = false;
+	try { Quest.Set(AEL_QUEST_MANUAL_LIT, 0); } catch (e) {}
 	g_AELantern.raised = false;
 	g_AELantern.poseHeight = 0.0;
 	g_AELantern.sideAt = 0;
@@ -1212,6 +1486,7 @@ function AEL_ClearLOS(player, o, eye, pt) {
 		|| occId == g_AELantern.lightObj
 		|| occId == g_AELantern.flameObj
 		|| occId == g_AELantern.carried
+		|| occId == g_AELantern.worldLantern
 		|| occId == g_AELantern.plyrArm;
 }
 
@@ -1377,18 +1652,57 @@ function AEL_Tick(player, now) {
 		g_AELantern.lastPower = -1;
 		g_AELantern.lastRadius = -1.0;
 		g_AELantern.lastAir = null;
+		g_AELantern.manualLit = (Quest.Get(AEL_QUEST_MANUAL_LIT) == 1);
+		g_AELantern.worldLit = (Quest.Get(AEL_QUEST_WORLD_LIT) == 1);
 		g_AELantern.initialized = true;
 		try { AEL_RestoreCandles(); } catch (e) {}
 	}
 
 	local toggleReq = Engine.ConfigIsDefined("ae_lantern_toggle");
 	if (toggleReq) Debug.Command("unset", "ae_lantern_toggle");
+	local useReq = Engine.ConfigIsDefined("ae_lantern_use");
+	if (useReq) Debug.Command("unset", "ae_lantern_use");
 	local igniteReq = Engine.ConfigIsDefined("ae_lantern_ignite");
 	if (igniteReq) Debug.Command("unset", "ae_lantern_ignite");
 
+	// Reconcile any missed drop/pickup transitions (e.g. across save load)
+	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried) && !AEL_IsContainedBy(g_AELantern.carried, player))
+		AEL_OnLanternDropped(player, g_AELantern.carried, now);
+	if (g_AELantern.worldLantern > 0 && Object.Exists(g_AELantern.worldLantern) && AEL_IsContainedBy(g_AELantern.worldLantern, player))
+		AEL_OnLanternPickedUp(player, g_AELantern.worldLantern, now);
+	if (g_AELantern.worldLantern > 0 && !Object.Exists(g_AELantern.worldLantern)) {
+		g_AELantern.worldLantern = 0;
+		g_AELantern.pendingDrop = 0;
+		g_AELantern.worldLit = false;
+		g_AELantern.worldModelName = "";
+		g_AELantern.worldScale = 0.0;
+		try { Quest.Set(AEL_QUEST_WORLD_LIT, 0); } catch (e) {}
+	}
+	if (g_AELantern.carried <= 0 && g_AELantern.worldLantern <= 0 && AEL_FindCarriedLantern(player) <= 0) {
+		local wf = AEL_FindWorldLantern(player);
+		if (wf > 0) g_AELantern.worldLantern = wf;
+	}
+
 	if (!g_AELantern.cfgEnabled) {
-		if (g_AELantern.raised || g_AELantern.poseHeight > 0.0 || g_AELantern.lightObj > 0 || g_AELantern.viewObj > 0)
+		if (g_AELantern.worldLantern > 0) {
+			AEL_UpdateWorldLantern(player, now);
+		} else if (g_AELantern.raised || g_AELantern.poseHeight > 0.0 || g_AELantern.lightObj > 0 || g_AELantern.viewObj > 0) {
 			AEL_Douse(player, now);
+		}
+		return;
+	}
+
+	// Recall hatch: turning Allow Dropping Lantern off brings a dropped lantern back
+	if (!g_AELantern.cfgDroppable && g_AELantern.worldLantern > 0 && Object.Exists(g_AELantern.worldLantern)) {
+		local recalled = g_AELantern.worldLantern;
+		try { Container.Add(recalled, player); } catch (e) {}
+		AEL_OnLanternPickedUp(player, recalled, now);
+	}
+
+	AEL_SyncDropSetting();
+
+	if (g_AELantern.worldLantern > 0) {
+		AEL_UpdateWorldLantern(player, now);
 		return;
 	}
 
@@ -1399,6 +1713,10 @@ function AEL_Tick(player, now) {
 	local wet = AEL_CheckUnderwater(player);
 
 	local created = AEL_EnsureInventory(player);
+	if (g_AELantern.worldLantern > 0) {
+		AEL_UpdateWorldLantern(player, now);
+		return;
+	}
 	AEL_SyncCarriedModel();
 	local curAfterCreate = AEL_ObjId(DarkUI.InvItem());
 	local autoSelected = created && g_AELantern.carried > 0 && curAfterCreate == g_AELantern.carried;
@@ -1407,13 +1725,23 @@ function AEL_Tick(player, now) {
 			DarkUI.InvSelect(prevItem);
 		else
 			Debug.Command("clear_item", "");
-	} else if (toggleReq && !remote && !handsBusy && !autoSelected && !wet && g_AELantern.carried > 0) {
-		Debug.Command("inv_toggle_select", AEL_ITEM_ARCH);
+	} else if (toggleReq && g_AELantern.carried > 0) {
+		if (g_AELantern.cfgMode == 1) {
+			if (g_AELantern.manualLit) {
+				g_AELantern.manualLit = false;
+				try { Quest.Set(AEL_QUEST_MANUAL_LIT, 0); } catch (e) {}
+			} else if (!remote && !handsBusy && !wet) {
+				g_AELantern.manualLit = true;
+				try { Quest.Set(AEL_QUEST_MANUAL_LIT, 1); } catch (e) {}
+			}
+		} else if (!remote && !handsBusy && !autoSelected && !wet) {
+			Debug.Command("inv_toggle_select", AEL_ITEM_ARCH);
+		}
 	}
 
 	if (wet) {
 		local curItem = AEL_ObjId(DarkUI.InvItem());
-		if (g_AELantern.raised || g_AELantern.lastPower > 0 || (g_AELantern.carried > 0 && curItem == g_AELantern.carried))
+		if (g_AELantern.manualLit || g_AELantern.raised || g_AELantern.lastPower > 0 || (g_AELantern.carried > 0 && curItem == g_AELantern.carried))
 			AEL_Douse(player, now);
 		return;
 	}
@@ -1426,12 +1754,36 @@ function AEL_Tick(player, now) {
 		return;
 	}
 
+	local usedRelight = false;
+	if (useReq) {
+		if (g_AELantern.cfgMode == 1) {
+			if (!g_AELantern.manualLit) {
+				g_AELantern.manualLit = true;
+				try { Quest.Set(AEL_QUEST_MANUAL_LIT, 1); } catch (e) {}
+			} else {
+				local relit = false;
+				if (g_AELantern.cfgRelight) {
+					try { relit = AEL_TryRelight(player, now); } catch (e) {}
+				}
+				usedRelight = true;
+				if (!relit) {
+					g_AELantern.manualLit = false;
+					try { Quest.Set(AEL_QUEST_MANUAL_LIT, 0); } catch (e) {}
+				}
+			}
+		} else {
+			igniteReq = true;
+		}
+	}
+
 	local selected = AEL_ObjId(DarkUI.InvItem());
-	local wantRaised = (g_AELantern.carried > 0 && selected == g_AELantern.carried);
+	local wantRaised = g_AELantern.cfgMode == 1
+		? (g_AELantern.carried > 0 && g_AELantern.manualLit)
+		: (g_AELantern.carried > 0 && selected == g_AELantern.carried);
 	AEL_SetRaised(wantRaised, now);
 	g_AELantern.poseHeight = AEL_CurrentPoseHeight(now);
 
-	if (igniteReq) {
+	if (igniteReq && !usedRelight) {
 		try { AEL_TryRelight(player, now); } catch (e) {}
 	}
 
@@ -1446,17 +1798,22 @@ function AEL_Tick(player, now) {
 }
 
 // ---------------------------------------------------------------------------
-// Inventory item script (Use Item button relight trigger)
+// Inventory item script (Use Item toggle/relight + world water dousing)
 // ---------------------------------------------------------------------------
 
-function AEL_RequestIgnite(sourceTag) {
+function AEL_RequestAction(varName, sourceTag) {
 	if (Camera.IsRemote()) return;
 	local now = Engine.SimTime();
-	if (g_AELantern.lastIgniteAt >= 0 && now >= g_AELantern.lastIgniteAt && now - g_AELantern.lastIgniteAt < 250)
+	local isUse = (varName == "ae_lantern_use");
+	local prev = isUse ? g_AELantern.lastUseAt : g_AELantern.lastIgniteAt;
+	if (prev >= 0 && now >= prev && now - prev < 250)
 		return;
-	g_AELantern.lastIgniteAt = now;
-	print("[AELantern] Ignite requested via " + sourceTag + "\n");
-	Debug.Command("set", "ae_lantern_ignite 1");
+	if (isUse)
+		g_AELantern.lastUseAt = now;
+	else
+		g_AELantern.lastIgniteAt = now;
+	print("[AELantern] Action " + varName + " requested via " + sourceTag + "\n");
+	Debug.Command("set", varName + " 1");
 }
 
 class AELanternItem extends SqRootScript {
@@ -1474,22 +1831,28 @@ class AELanternItem extends SqRootScript {
 
 	function OnFrobInvBegin() {
 		if (_IsSelectedLantern())
-			AEL_RequestIgnite("FrobInvBegin");
+			AEL_RequestAction("ae_lantern_use", "FrobInvBegin");
 	}
 
 	function OnFrobInvEnd() {
 		if (_IsSelectedLantern() && !_IsAborted())
-			AEL_RequestIgnite("FrobInvEnd");
+			AEL_RequestAction("ae_lantern_use", "FrobInvEnd");
 	}
 
 	function OnFrobToolBegin() {
 		if (_IsSelectedLantern())
-			AEL_RequestIgnite("FrobToolBegin");
+			AEL_RequestAction("ae_lantern_use", "FrobToolBegin");
 	}
 
 	function OnFrobToolEnd() {
 		if (_IsSelectedLantern() && !_IsAborted())
-			AEL_RequestIgnite("FrobToolEnd");
+			AEL_RequestAction("ae_lantern_use", "FrobToolEnd");
+	}
+
+	function OnWaterStimStimulus() {
+		local selfId = AEL_ObjId(self);
+		if (g_AELantern.cfgDouse && selfId > 0 && selfId == g_AELantern.worldLantern)
+			AEL_DouseWorldLantern(selfId);
 	}
 }
 
@@ -1547,15 +1910,26 @@ class AELanternPlayer extends SqRootScript {
 	function OnContainer() {
 		try {
 			local ev = message().event;
-			local item = message().containee;
-			if (ev == eContainsEvent.kContainAdd && AEL_IsCarryItem(item) && g_AELantern.raised)
-				AEL_SetRaised(false, Engine.SimTime());
+			local item = AEL_ObjId(message().containee);
+			local selfId = AEL_ObjId(self);
+			local now = Engine.SimTime();
+			if (ev == eContainsEvent.kContainRemove) {
+				if (item > 0 && item == g_AELantern.carried)
+					AEL_OnLanternDropped(selfId, item, now);
+			} else if (ev == eContainsEvent.kContainAdd) {
+				local arch = AEL_ObjId(Object.Named(AEL_ITEM_ARCH));
+				if (item > 0 && (item == g_AELantern.worldLantern || (g_AELantern.worldLantern > 0 && arch < 0 && Object.InheritsFrom(item, arch))))
+					AEL_OnLanternPickedUp(selfId, item, now);
+				else if (AEL_IsCarryItem(item) && g_AELantern.raised)
+					AEL_SetRaised(false, now);
+			}
 		} catch (e) {}
 	}
 
 	function OnDatabaseSave() {
 		local selfId = AEL_ObjId(self);
 		g_AELantern.savedDrawn = g_AELantern.raised && g_AELantern.poseHeight > 0.1;
+		g_AELantern.savedWorldLit = g_AELantern.worldLantern > 0 && g_AELantern.worldLit;
 		AEL_HideViewModel(selfId);
 		AEL_HideLight();
 		AEL_ReleaseVisibility(selfId, Engine.SimTime());
@@ -1565,17 +1939,20 @@ class AELanternPlayer extends SqRootScript {
 		if (g_AELantern.savedDrawn) {
 			g_AELantern.savedDrawn = false;
 			try { AEL_UpdateHeldAndLight(AEL_ObjId(self), Engine.SimTime(), g_AELantern.poseHeight); } catch (e) {}
+		} else if (g_AELantern.savedWorldLit) {
+			g_AELantern.savedWorldLit = false;
+			try { AEL_UpdateWorldLantern(AEL_ObjId(self), Engine.SimTime()); } catch (e) {}
 		}
 	}
 
 	function OnStartWindup() {
 		if (g_AELantern.raised && g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0)
-			AEL_RequestIgnite("MainhandAttack");
+			AEL_RequestAction("ae_lantern_ignite", "MainhandAttack");
 	}
 
 	function OnStartAttack() {
 		if (g_AELantern.raised && g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0)
-			AEL_RequestIgnite("MainhandAttack");
+			AEL_RequestAction("ae_lantern_ignite", "MainhandAttack");
 	}
 }
 
@@ -1603,6 +1980,14 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.dbmodTried = false;
 				g_AELantern.carried = 0;
 				g_AELantern.carriedModelName = "";
+				g_AELantern.worldLantern = 0;
+				g_AELantern.worldLit = false;
+				g_AELantern.worldModelName = "";
+				g_AELantern.worldScale = 0.0;
+				g_AELantern.pendingDrop = 0;
+				g_AELantern.manualLit = false;
+				g_AELantern.prevMode = -1;
+				g_AELantern.prevDroppable = null;
 				g_AELantern.viewObj = 0;
 				g_AELantern.viewModelName = "";
 				g_AELantern.viewScale = 0.0;
@@ -1624,10 +2009,12 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.visSaved = null;
 				g_AELantern.finalSamplePending = false;
 				g_AELantern.lastAir = null;
+				g_AELantern.lastUseAt = -1;
 				g_AELantern.lastIgniteAt = -1;
 				g_AELantern.relightPool = null;
 				g_AELantern.lastCfgPoll = -1;
 				g_AELantern.lastError = "";
+				g_AELantern.savedWorldLit = false;
 			}
 			g_AELantern.lastSimTime = now;
 
@@ -1652,6 +2039,11 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				local line = "[Lantern] arch=" + arch
 					+ " item=" + g_AELantern.carried
 					+ " sel=" + curItem
+					+ " mode=" + g_AELantern.cfgMode
+					+ " drop=" + (g_AELantern.cfgDroppable ? "1" : "0")
+					+ " mlit=" + (g_AELantern.manualLit ? "1" : "0")
+					+ " wobj=" + g_AELantern.worldLantern
+					+ " wlit=" + (g_AELantern.worldLit ? "1" : "0")
 					+ " raised=" + (g_AELantern.raised ? "1" : "0")
 					+ " arm=" + g_AELantern.plyrArm
 					+ " fist=" + (AEL_HasFistAddon() ? "1" : "0")

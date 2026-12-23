@@ -375,6 +375,50 @@ class TestLanternMesh(unittest.TestCase):
                 )
                 self.assertEqual(ikpf.read("mesh/armbh.cal"), build_arm_cal())
 
+    def test_mode_and_drop_config_contracts(self) -> None:
+        import re
+
+        dml = (REPO_ROOT / "src" / "gamesys.dml").read_text(encoding="utf-8")
+        self.assertIn('#script "Squirrel"', dml)
+        self.assertIn('"PhysType"', dml)
+        self.assertIn('"OBB"', dml)
+        self.assertIn('"PhysAttr"', dml)
+        self.assertNotIn('+ObjProp "NoDrop" = TRUE', dml)
+
+        mcm = (REPO_ROOT / "src" / "mcm.lua").read_text(encoding="utf-8")
+        for token in (
+            "ae_lantern_mode",
+            "Auto on Select",
+            "Use Item to Toggle",
+            "ae_lantern_droppable",
+            "Allow Dropping Lantern",
+        ):
+            self.assertIn(token, mcm)
+
+        nut = (REPO_ROOT / "src" / "sq_scripts" / "ae_lantern.nut").read_text(encoding="utf-8")
+        for token in (
+            "ae_lantern_mode",
+            "ae_lantern_droppable",
+            "ae_lantern_use",
+            "AE_LanternManualLit",
+            "AE_LanternWorldLit",
+            "AEL_OnLanternDropped",
+            "AEL_OnLanternPickedUp",
+            "AEL_UpdateWorldLantern",
+            "AEL_DouseWorldLantern",
+            "OnWaterStimStimulus",
+            "kContainRemove",
+        ):
+            self.assertIn(token, nut)
+
+        models_match = re.search(r"g_AEL_Models\s*<-\s*\[(.*?)\];", nut, re.S)
+        self.assertIsNotNone(models_match)
+        rows = re.findall(r"\[([^\]]+)\]", models_match.group(1))
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            parts = [p.strip() for p in row.split(",")]
+            self.assertEqual(len(parts), 10, f"Expected 10 elements in model row: {row}")
+
 
 if __name__ == "__main__":
     unittest.main()

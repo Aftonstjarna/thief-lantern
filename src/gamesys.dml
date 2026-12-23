@@ -4,14 +4,30 @@ DML1
 CreateArch "Object" "AE_LanternItem"
 {
 	+ObjProp "GameName" = name_ae_lantern: "Lantern"
-	+ObjProp "GameDesc" = desc_ae_lantern: "Portable lantern. Use item to relight nearby flames."
+	+ObjProp "GameDesc" = desc_ae_lantern: "Portable lantern. Use to toggle or relight nearby flames; drop to leave lit."
 	+ObjProp "ModelName" = aelant
 	+ObjProp "InvType" = Item
 	+ObjProp "InvLimbModel" = armbh
 	+ObjProp "WpnExposure" = 0
 	+ObjProp "SwingExpose" = 0
-	+ObjProp "NoDrop" = TRUE
+	+ObjProp "NoDrop" = FALSE
 	+ObjProp "InvCycleOrder" = "0.5"
+	+ObjProp "PhysType"
+	{
+		"Type" "OBB"
+		"# Submodels" 6
+		"Remove on Sleep" FALSE
+	}
+	+ObjProp "PhysAttr"
+	{
+		"Gravity %" 100.0
+		"Mass" 8.0
+		"Density" 2.0
+		"Elasticity" 0.05
+		"Base Friction" 0.95
+		"Rotation Axes" "Z Axis"
+		"Rest Axes" "+Z Axis"
+	}
 	+ObjProp "FrobInfo"
 	{
 		"World Action" "Move"

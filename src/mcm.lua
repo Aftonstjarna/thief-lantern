@@ -19,6 +19,17 @@ if mcm_registry and mcm_registry.register then
                 command = "set ae_lantern_toggle 1",
                 desc = "Optional controller button to draw or stow the lantern."
             },
+            {
+                type = "enum",
+                var = "ae_lantern_mode",
+                label = "Activation Mode",
+                default = 0,
+                options = {
+                    { 0, "Auto on Select" },
+                    { 1, "Use Item to Toggle" }
+                },
+                desc = "Auto on Select lights the lantern whenever it is selected. Use Item to Toggle lets Use Item turn the lantern on or off and keeps it lit while switching to other items."
+            },
 
             { type = "header", label = "Appearance" },
             {
@@ -161,10 +172,17 @@ if mcm_registry and mcm_registry.register then
             },
             {
                 type = "bool",
+                var = "ae_lantern_droppable",
+                label = "Allow Dropping Lantern",
+                default = 1,
+                desc = "Allow dropping the lantern into the world with Drop Item. If lit when dropped, it stays lit on the ground until picked up or doused. Turning this off recalls a dropped lantern."
+            },
+            {
+                type = "bool",
                 var = "ae_lantern_relight",
                 label = "Relight Unlit Flames",
                 default = 1,
-                desc = "Press the Use Item button while holding the lantern to relight nearby extinguished torches, hearths, and candles."
+                desc = "Press Use Item (or Attack while holding the lantern) when aimed at an unlit torch, hearth, or candle to relight it."
             },
 
             { type = "header", label = "Diagnostics" },
