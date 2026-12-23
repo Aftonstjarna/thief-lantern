@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Generate a local closed-fist companion mod (ae_lantern_fist.zip) from the player's own thiefee.kpf.
 
-Reads mesh/bjachand.bin read-only from the installed Thief Remastered mods/thiefee.kpf,
-zeroes the ND-blackjack.psd material index_count in the Nightdive PMNM HD mesh chunk
-(matching the zero-count unused-material convention in Nightdive's own armbh.bin),
-reposes the arm from ph212203 idle into the neutral-wrist raised Blackjack Block grip,
-and packages mesh/armbh.bin, the matching clean-room mesh/armbh.cal, and the
-sq_scripts/ae_lantern_fist.nut marker inside mods/ae_lantern_fist.kpf.
+Self-contained (Python 3 stdlib only, zero external dependencies). Reads mesh/bjachand.bin
+read-only from the installed Thief Remastered mods/thiefee.kpf, zeroes the ND-blackjack.psd
+material index_count in the Nightdive PMNM HD mesh chunk (matching the zero-count
+unused-material convention in Nightdive's own armbh.bin), reposes the arm from ph212203
+idle into the neutral-wrist raised Blackjack Block grip, and packages mesh/armbh.bin,
+the matching clean-room mesh/armbh.cal, and the sq_scripts/ae_lantern_fist.nut marker
+inside mods/ae_lantern_fist.kpf.
 
 Zero retail or Nightdive assets are stored in this repository.
 """
@@ -18,14 +19,8 @@ import io
 import json
 import math
 import struct
-import sys
 import zipfile
 from pathlib import Path
-
-_SCRIPT_DIR = str(Path(__file__).resolve().parent)
-if _SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPT_DIR)
-from build_lantern_mesh import build_arm_cal
 
 ADDON_MOD_NAME = "ae_lantern_fist"
 ADDON_VERSION = "0.1.0-beta.1"
@@ -279,6 +274,41 @@ def patch_bjachand_bytes(raw: bytes) -> tuple[bytes, int]:
     return bytes(buf), zeroed
 
 
+def build_arm_cal() -> bytes:
+    """Build a 586-byte CAL v1 PlayerArm skeleton pre-aligned from ph212203 idle to neutral-wrist GBMID."""
+    shoulder = (0.2763, -0.5833, 2.3511)
+    seg_dirs = [
+        _norm((0.714574, -0.699253, 0.020710)),
+        _norm((0.824146, -0.359462, 0.437688)),
+        _norm((0.286169, -0.292058, -0.912584)),
+    ]
+    seg_lens = [0.9575, 0.9585, 0.2621]
+
+    out = bytearray()
+    # Header: ver=1, num_torsos=1, num_limbs=1
+    out += struct.pack("<III", 1, 1, 1)
+    # Torso 0 (268 bytes): joint=0, parent=-1, fcnt=1, fjoints[16], fpts[16]
+    out += struct.pack("<IiI", 0, -1, 1)
+    fjoints = [1] + [0] * 15
+    out += struct.pack("<16I", *fjoints)
+    fpts = [shoulder] + [(0.0, 0.0, 0.0)] * 15
+    for pt in fpts:
+        out += struct.pack("<3f", *pt)
+    # Limb 0 (306 bytes): torso_id=0, bend=0, nseg=3, joints[17], seg_dirs[16], seg_lens[16], pad(u32)
+    out += struct.pack("<III", 0, 0, 3)
+    joints = [1, 2, 3, 4] + [0] * 13
+    out += struct.pack("<17H", *joints)
+    padded_dirs = seg_dirs + [(0.0, 0.0, 0.0)] * (16 - len(seg_dirs))
+    for dv in padded_dirs:
+        out += struct.pack("<3f", *dv)
+    padded_lens = seg_lens + [0.0] * (16 - len(seg_lens))
+    out += struct.pack("<16f", *padded_lens)
+    # Trailing CAL v1 float m_MotionScale (1.0f = 0x3f800000; 0.0f breaks PlayerArm positioning)
+    out += struct.pack("<f", 1.0)
+    assert len(out) == 586
+    return bytes(out)
+
+
 def build_fist_addon(thiefee_kpf: Path, out_zip: Path) -> tuple[Path, int, int]:
     """Read thiefee.kpf read-only and write out_zip containing mods/ae_lantern_fist.kpf."""
     if not thiefee_kpf.is_file():
@@ -337,11 +367,16 @@ def main() -> None:
         type=Path,
         help="Direct path to mods/thiefee.kpf",
     )
+    script_dir = Path(__file__).resolve().parent
+    if script_dir.name == "scripts" and (script_dir.parent / "pack.py").is_file():
+        default_output = script_dir.parent / "dist" / f"{ADDON_MOD_NAME}.zip"
+    else:
+        default_output = Path.cwd() / f"{ADDON_MOD_NAME}.zip"
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path(__file__).resolve().parent.parent / "dist" / f"{ADDON_MOD_NAME}.zip",
-        help=f"Output release zip path (default: dist/{ADDON_MOD_NAME}.zip)",
+        default=default_output,
+        help=f"Output release zip path (default: {default_output})",
     )
     args = parser.parse_args()
 

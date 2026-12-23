@@ -13,7 +13,7 @@ Works identically on **Steam**, **GOG**, and **Linux / Steam Deck** — no Windo
 
 - **Standalone clean-room 3D lantern (`ae_lantern.kpf`)**: Original procedural four-sided iron-and-brass streetlamp head (`aelant.bin` / `aelanth.bin`) with warm leaded glass panes, inner flame, and a stitched leather-and-brass strap. Floats smoothly in front of Garrett on the right when empty-handed and shifts smoothly to the left offhand when a weapon is drawn.
 - **Four selectable models with live Items Wheel & HUD sync**: Switch in MCM between `Streetlamp Head`, `Classic Lantern` (`lantern`), `Iron Lantern` (`roblant`), and `Hanging Lamp` (`hlamp`, with a live candle-flame particle effect and 45°-rotated chains framing the flame). The Items Wheel and HUD inventory preview update automatically to match the active model.
-- **Optional closed-fist hand & arm companion (`ae_lantern_fist.kpf`)**: Generated locally on your machine from your own installed `mods/thiefee.kpf` using `scripts/patch_closed_fist.py` (no retail or Nightdive assets are distributed in this repository). Enables Garrett's raised closed-fist hand holding the lantern when no weapon is drawn, controlled by the **Show Hand & Arm** MCM toggle.
+- **Optional closed-fist hand & arm companion (`ae_lantern_fist.kpf`)**: Generated locally on your machine from your own installed `mods/thiefee.kpf` using the self-contained `patch_closed_fist.py` script attached on the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page (no retail or Nightdive assets are distributed). Enables Garrett's raised closed-fist hand holding the lantern when no weapon is drawn, controlled by the **Show Hand & Arm** MCM toggle.
 - **Native dynamic lighting**: Flame-tracked `SelfLit` light emitter with wall-clearance clipping, close-wall hotspot dampening, smooth draw/stow fade, color presets or custom hue/saturation, brightness and range sliders, and subtle open-flame flicker.
 - **Stealth visibility scaling**: Holding the lit lantern illuminates your light gem and makes guards spot you easily. Stowing it immediately restores normal stealth sampling.
 - **Underwater auto-dousing**: Going underwater extinguishes and stows the lantern with a sizzle sound.
@@ -78,13 +78,13 @@ To bind a hotkey manually without MCM, add a line such as `bind f "set ae_lanter
 
 ### Optional: Generate Closed-Fist Companion (`ae_lantern_fist.zip`)
 
-The standalone mod works without any extra files. If you want Garrett's raised closed-fist hand holding the lantern when no weapon is drawn, generate `ae_lantern_fist.zip` locally from your own installed `mods/thiefee.kpf`:
+The standalone mod works without any extra files. If you want Garrett's raised closed-fist hand holding the lantern when no weapon is drawn, download the self-contained `patch_closed_fist.py` script from the [Releases](https://github.com/Aftonstjarna/thief-lantern/releases) page (Python 3 stdlib only, no repo clone needed) and run it against your own installed `mods/thiefee.kpf`:
 
 ```sh
-python3 scripts/patch_closed_fist.py --game-dir "$GAME_DIR"
+python3 patch_closed_fist.py --game-dir "$GAME_DIR"
 ```
 
-This reads `mods/thiefee.kpf` read-only and writes `dist/ae_lantern_fist.zip` containing `mods/ae_lantern_fist.kpf`. Extract it into `$GAME_DIR/` and enable **Lantern Closed Fist** under **Extras → Mods** alongside **Lantern**.
+This reads `mods/thiefee.kpf` read-only and writes `ae_lantern_fist.zip` (in the current folder, or `dist/` when run from `scripts/` inside the repo) containing `mods/ae_lantern_fist.kpf`. Extract it into `$GAME_DIR/` and enable **Lantern Closed Fist** under **Extras → Mods** alongside **Lantern**.
 
 ### Build from Source
 
@@ -104,7 +104,7 @@ Outputs `dist/ae_lantern.kpf` (`ZIP_STORED`) and `dist/ae_lantern-<version>.zip`
 - Added procedural Victorian streetlamp-head lantern models (`aelant.bin` and grip-anchored `aelanth.bin`) with iron, brass, glowing leaded glass, flame, and stitched leather strap textures, floating smoothly on the right and shifting smoothly to the left offhand when a weapon is drawn.
 - Added four selectable lantern models in MCM (`Streetlamp Head`, `Classic Lantern`, `Iron Lantern`, and `Hanging Lamp`) with aligned grip offsets and automatic Items Wheel / HUD preview synchronization.
 - Added a live candle-flame particle effect to the `Hanging Lamp` (`hlamp`) preset and rotated its chains 45° so they frame the flame clearly.
-- Added support for an optional locally generated closed-fist hand companion (`ae_lantern_fist.kpf` via `scripts/patch_closed_fist.py`), gated cleanly behind **Show Hand & Arm**.
+- Added support for an optional locally generated closed-fist hand companion (`ae_lantern_fist.kpf`), generated using the self-contained `patch_closed_fist.py` release artifact and gated cleanly behind **Show Hand & Arm**.
 - Added flame-tracked dynamic `SelfLit` lighting with wall-clearance clipping, close-wall dampening, draw/stow fade, color presets/custom hue & saturation, brightness/range scaling, and optional flicker.
 - Added stealth light-gem visibility scaling, underwater auto-dousing, and torch/hearth/decorative-candle relighting (triggered via Use Item or mainhand Attack with no weapon drawn).
 - Placed the lantern in the item slot (`InvType = Item`) so it appears natively on the Items Wheel and leaves the weapon slot free.

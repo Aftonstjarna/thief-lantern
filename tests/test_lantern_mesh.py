@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import math
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -27,6 +31,7 @@ from patch_closed_fist import (
     _qconj,
     _scale,
     _sub,
+    build_arm_cal as fist_build_arm_cal,
     patch_bjachand_bytes,
 )
 OBJ_DIR = REPO_ROOT / "src" / "obj"
@@ -198,6 +203,7 @@ class TestLanternMesh(unittest.TestCase):
         self.assertTrue(0.15 < seg_lens[2] < 0.30)
         cal_scale = struct.unpack_from("<f", cal, 582)[0]
         self.assertAlmostEqual(cal_scale, 1.0, places=5)
+        self.assertEqual(fist_build_arm_cal(), cal)
 
     def test_patch_closed_fist_pmnm(self) -> None:
         # Keep hand joint 3 aligned neutrally with forearm joint 2 (zero wrist twist)
@@ -326,6 +332,48 @@ class TestLanternMesh(unittest.TestCase):
             nrm_err = math.sqrt(sum((a - b) ** 2 for a, b in zip(gn_u, tn_u)))
             self.assertLess(pos_err, 1e-4)
             self.assertLess(nrm_err, 1e-4)
+
+    def test_patch_closed_fist_runs_standalone(self) -> None:
+        omats = 0x3C
+        ojoints = omats + 2 * 56
+        hdr = struct.pack(
+            "<4s14I",
+            b"PMNM", 0, 2, 5, 0, 48, 0, 0,
+            omats, ojoints, ojoints, ojoints, ojoints, ojoints, ojoints,
+        )
+        mat0 = b"ND-playerarm.psd".ljust(32, b"\x00") + struct.pack("<6I", 0, 0, 0, 1, 0, 30)
+        mat1 = b"ND-blackjack.psd".ljust(32, b"\x00") + struct.pack("<6I", 0, 0, 0, 1, 30, 18)
+        synthetic = b"PREFIX" + hdr + mat0 + mat1
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            standalone_py = tmp_path / "patch_closed_fist.py"
+            shutil.copy2(REPO_ROOT / "scripts" / "patch_closed_fist.py", standalone_py)
+            fake_kpf = tmp_path / "thiefee.kpf"
+            with zipfile.ZipFile(fake_kpf, "w", compression=zipfile.ZIP_STORED) as zf:
+                zf.writestr("mesh/bjachand.bin", synthetic)
+
+            proc = subprocess.run(
+                [sys.executable, str(standalone_py), "--thiefee", str(fake_kpf)],
+                cwd=tmp_path,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+            out_zip = tmp_path / "ae_lantern_fist.zip"
+            self.assertTrue(out_zip.is_file(), "Standalone script should write ae_lantern_fist.zip in cwd")
+            with zipfile.ZipFile(out_zip, "r") as ozf:
+                self.assertEqual(ozf.namelist(), ["mods/ae_lantern_fist.kpf"])
+                inner_bytes = ozf.read("mods/ae_lantern_fist.kpf")
+            import io
+            with zipfile.ZipFile(io.BytesIO(inner_bytes), "r") as ikpf:
+                self.assertEqual(
+                    sorted(ikpf.namelist()),
+                    ["mesh/armbh.bin", "mesh/armbh.cal", "modinfo.json", "sq_scripts/ae_lantern_fist.nut"],
+                )
+                self.assertEqual(ikpf.read("mesh/armbh.cal"), build_arm_cal())
 
 
 if __name__ == "__main__":
