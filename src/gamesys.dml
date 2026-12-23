@@ -7,9 +7,6 @@ CreateArch "physical" "AE_LanternItem"
 	+ObjProp "GameDesc" = desc_ae_lantern: "Portable lantern. Use to toggle or relight nearby flames; drop to leave lit."
 	+ObjProp "ModelName" = aelant
 	+ObjProp "InvType" = Item
-	+ObjProp "InvLimbModel" = armbh
-	+ObjProp "WpnExposure" = 0
-	+ObjProp "SwingExpose" = 0
 	+ObjProp "NoDrop" = FALSE
 	+ObjProp "CollisionType" = "Bounce"
 	+ObjProp "PickDist" = 7.5

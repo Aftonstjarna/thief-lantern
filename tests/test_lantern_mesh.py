@@ -390,6 +390,7 @@ class TestLanternMesh(unittest.TestCase):
         self.assertIn('"Radius 1"', dml)
         self.assertIn('"PhysAttr"', dml)
         self.assertNotIn('+ObjProp "NoDrop" = TRUE', dml)
+        self.assertNotIn("InvLimbModel", dml)
 
         mcm = (REPO_ROOT / "src" / "mcm.lua").read_text(encoding="utf-8")
         for token in (
@@ -418,11 +419,19 @@ class TestLanternMesh(unittest.TestCase):
             "OnWaterStimStimulus",
             "kContainRemove",
             "waterSubbedItem",
+            "AE_LanternArmHost",
+            "AEL_EnsureArmHost",
+            "Weapon.Equip(host, 1)",
         ):
             self.assertIn(token, nut)
 
         self.assertNotIn("Physics.DeregisterModel", nut)
         self.assertNotIn("AEL_ApplyWorldPhysics", nut)
+        self.assertNotIn("Weapon.Equip(g_AELantern.carried", nut)
+
+        rel_match = re.search(r"function AEL_ReleasePlyrArm\(player, handoffWeapon = 0\)\s*\{(.*?)\n\}", nut, re.S)
+        self.assertIsNotNone(rel_match)
+        self.assertNotIn("|| ourArm > 0", rel_match.group(1))
 
         prep_match = re.search(r"function AEL_PrepareGear\(item\)\s*\{(.*?)\n\}", nut, re.S)
         self.assertIsNotNone(prep_match)

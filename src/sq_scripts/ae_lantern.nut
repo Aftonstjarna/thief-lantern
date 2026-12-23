@@ -28,6 +28,7 @@ const AEL_LIGHT_NAME = "AE_LanternLight";
 const AEL_VIEW_NAME = "AE_LanternView";
 const AEL_FLAME_NAME = "AE_LanternFlame";
 const AEL_ARM_NAME = "AE_LanternArmObj";
+const AEL_ARM_HOST_NAME = "AE_LanternArmHost";
 const AEL_WICK_PREFIX = "AE_LantWick_";
 const AEL_HLAMP_WICK_Z = -0.445;
 const AEL_ARM_MODEL = "armbh";
@@ -107,6 +108,7 @@ g_AELantern <- {
 	flameScale = 0.0,
 	plyrArmOwned = false,
 	plyrArm = 0,
+	armHost = 0,
 	attachLink = 0,
 	armAttached = false,
 	armAttachedAt = -1,
@@ -250,7 +252,7 @@ function AEL_DestroyObj(rawId) {
 }
 
 function AEL_CleanupOrphans() {
-	foreach (nm in [AEL_LIGHT_NAME, AEL_VIEW_NAME, AEL_ARM_NAME, AEL_FLAME_NAME]) {
+	foreach (nm in [AEL_LIGHT_NAME, AEL_VIEW_NAME, AEL_ARM_NAME, AEL_ARM_HOST_NAME, AEL_FLAME_NAME]) {
 		local o = AEL_ObjId(Object.Named(nm));
 		if (o > 0) AEL_DestroyObj(o);
 	}
@@ -302,24 +304,20 @@ function AEL_DetachViewFromArm() {
 	g_AELantern.armDiagLogged = false;
 }
 
-function AEL_ReleasePlyrArm(player, handoffWeapon = 0, unequipItem = 0) {
+function AEL_ReleasePlyrArm(player, handoffWeapon = 0) {
 	AEL_DetachViewFromArm();
-	local eqItem = unequipItem > 0 ? unequipItem : (g_AELantern.carried > 0 ? g_AELantern.carried : g_AELantern.worldLantern);
+	local host = g_AELantern.armHost;
 	local isEquipped = false;
-	if (eqItem > 0 && Object.Exists(eqItem) && player > 0 && Object.Exists(player)) {
-		try { isEquipped = Weapon.IsEquipped(player, eqItem); } catch (e) {}
+	if (host > 0 && Object.Exists(host) && player > 0 && Object.Exists(player)) {
+		try { isEquipped = Weapon.IsEquipped(player, host); } catch (e) {}
 	}
-	local ourArm = AEL_FindOurPlyrArm();
-	local hadOurs = g_AELantern.plyrArmOwned || isEquipped || ourArm > 0;
+	local hadOurs = g_AELantern.plyrArmOwned || isEquipped;
 	g_AELantern.plyrArmOwned = false;
 	g_AELantern.plyrArm = 0;
-	if (hadOurs && eqItem > 0 && Object.Exists(eqItem)) {
-		try { Weapon.UnEquip(eqItem); } catch (e) {}
+	if (hadOurs && host > 0 && Object.Exists(host)) {
+		try { Weapon.UnEquip(host); } catch (e) {}
 	}
-	if (hadOurs && AEL_FindOurPlyrArm() > 0 && AEL_ObjId(DarkUI.InvWeapon()) <= 0) {
-		try { Debug.Command("clear_weapon", ""); } catch (e) {}
-	}
-	if (handoffWeapon > 0 && Object.Exists(handoffWeapon) && AEL_ObjId(DarkUI.InvWeapon()) == handoffWeapon) {
+	if (hadOurs && handoffWeapon > 0 && Object.Exists(handoffWeapon) && AEL_ObjId(DarkUI.InvWeapon()) == handoffWeapon) {
 		local wepEquipped = false;
 		try { wepEquipped = Weapon.IsEquipped(player, handoffWeapon); } catch (e) {}
 		if (!wepEquipped || AEL_FindOurPlyrArm() > 0) {
@@ -337,10 +335,10 @@ function AEL_HideFlameFX() {
 	}
 }
 
-function AEL_HideViewModel(player = 0, unequipItem = 0) {
+function AEL_HideViewModel(player = 0) {
 	local p = player > 0 ? player : g_AELantern.player;
 	AEL_HideFlameFX();
-	AEL_ReleasePlyrArm(p, 0, unequipItem);
+	AEL_ReleasePlyrArm(p, 0);
 	if (g_AELantern.viewObj > 0) {
 		AEL_DestroyObj(g_AELantern.viewObj);
 		g_AELantern.viewObj = 0;
@@ -384,8 +382,6 @@ function AEL_SyncDropSetting(force = false) {
 		return;
 	local noDrop = g_AELantern.cfgDroppable ? 0 : 1;
 	local targets = [];
-	local arch = AEL_ObjId(Object.Named(AEL_ITEM_ARCH));
-	if (arch < 0) targets.append(arch);
 	if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried))
 		targets.append(g_AELantern.carried);
 	if (g_AELantern.worldLantern > 0 && Object.Exists(g_AELantern.worldLantern))
@@ -450,16 +446,6 @@ function AEL_PrepareGear(item) {
 		if (!Property.Possessed(item, "InvType") || Property.Get(item, "InvType", "") != 1)
 			Property.Set(item, "InvType", "", 1);
 	} catch (e) {}
-	try {
-		if (!Property.Possessed(item, "InvLimbModel") || Property.Get(item, "InvLimbModel", "") != AEL_ARM_MODEL)
-			Property.Set(item, "InvLimbModel", "", AEL_ARM_MODEL);
-	} catch (e) {}
-	foreach (p in ["WpnExposure", "SwingExpose"]) {
-		try {
-			if (!Property.Possessed(item, p) || Property.Get(item, p, "") != 0)
-				Property.Set(item, p, "", 0);
-		} catch (e) {}
-	}
 	AEL_ApplyFrobAndCollisionProps(item);
 	g_AELantern.carriedModelName = "";
 	AEL_SyncDropSetting(true);
@@ -573,8 +559,8 @@ function AEL_OnLanternDropped(player, item, now) {
 	local wasLit = g_AELantern.cfgMode == 1
 		? (g_AELantern.manualLit || g_AELantern.beltLit || g_AELantern.raised || g_AELantern.poseHeight > 0.08)
 		: (g_AELantern.beltLit || g_AELantern.raised || g_AELantern.poseHeight > 0.08);
-	// Release PlyrArm before clearing carried so Weapon.UnEquip receives the dropped item id.
-	AEL_HideViewModel(player, item);
+	// Release PlyrArm before clearing carried.
+	AEL_HideViewModel(player);
 	AEL_ReleaseVisibility(player, now);
 	g_AELantern.worldLantern = item;
 	g_AELantern.carried = 0;
@@ -644,8 +630,8 @@ function AEL_UpdateWorldLantern(player, now) {
 	if (w <= 0 || !Object.Exists(w) || AEL_IsContainedBy(w, player))
 		return;
 	AEL_ConfigureWorldLantern(w, g_AELantern.worldLit && g_AELantern.cfgEnabled);
-	if (g_AELantern.viewObj > 0 || g_AELantern.plyrArmOwned || AEL_FindOurPlyrArm() > 0)
-		AEL_HideViewModel(player, w);
+	if (g_AELantern.viewObj > 0 || g_AELantern.plyrArmOwned)
+		AEL_HideViewModel(player);
 	AEL_ReleaseVisibility(player, now);
 	if (!g_AELantern.worldLit || !g_AELantern.cfgEnabled) {
 		AEL_HideFlameFX();
@@ -698,7 +684,6 @@ function AEL_SyncCarriedModel() {
 				Property.Set(obj, "InvRendType", "Resource", invModel);
 			}
 		} catch (e) {}
-		AEL_ApplyFrobAndCollisionProps(obj);
 	}
 	g_AELantern.carriedModelName = invModel;
 }
@@ -805,30 +790,53 @@ function AEL_SetRaised(wanted, now) {
 	if (!wanted) {
 		g_AELantern.lungeAt = -1;
 		if (g_AELantern.plyrArmOwned && AEL_ObjId(DarkUI.InvWeapon()) <= 0) {
-			if (g_AELantern.carried > 0 && Object.Exists(g_AELantern.carried)) {
-				try { Weapon.UnEquip(g_AELantern.carried); } catch (e) {}
+			if (g_AELantern.armHost > 0 && Object.Exists(g_AELantern.armHost)) {
+				try { Weapon.UnEquip(g_AELantern.armHost); } catch (e) {}
 			}
 			g_AELantern.plyrArmOwned = false;
+			g_AELantern.plyrArm = 0;
 		}
 	}
 }
 
-function AEL_EnsurePlyrArm(player) {
-	if (g_AELantern.carried <= 0 || !Object.Exists(g_AELantern.carried))
+function AEL_EnsureArmHost() {
+	if (g_AELantern.armHost > 0 && Object.Exists(g_AELantern.armHost))
+		return g_AELantern.armHost;
+	local named = AEL_ObjId(Object.Named(AEL_ARM_HOST_NAME));
+	if (named > 0 && Object.Exists(named)) {
+		g_AELantern.armHost = named;
+		return named;
+	}
+	local o = AEL_ObjId(Object.BeginCreate(-1));
+	if (o <= 0) return 0;
+	try {
+		Object.SetTransience(o, true);
+		Object.SetName(o, AEL_ARM_HOST_NAME);
+		Property.Set(o, "RenderType", "", 1);
+		Property.Set(o, "HasRefs", "", 0);
+		Property.Set(o, "InvLimbModel", "", AEL_ARM_MODEL);
+		Property.Set(o, "WpnExposure", "", 0);
+		Property.Set(o, "SwingExpose", "", 0);
+		Object.EndCreate(o);
+		g_AELantern.armHost = o;
+		return o;
+	} catch (e) {
+		AEL_DestroyObj(o);
 		return 0;
+	}
+}
+
+function AEL_EnsurePlyrArm(player) {
 	if (!g_AELantern.plyrArmOwned) {
 		local existing = AEL_ObjId(Object.Named("PlyrArm"));
 		if (existing > 0 && Object.Exists(existing) && !AEL_IsOurPlyrArm(existing))
 			return 0;
+		local host = AEL_EnsureArmHost();
+		if (host <= 0) return 0;
 		try {
-			if (!Property.Possessed(g_AELantern.carried, "InvLimbModel") ||
-				Property.Get(g_AELantern.carried, "InvLimbModel", "") != AEL_ARM_MODEL)
-				Property.Set(g_AELantern.carried, "InvLimbModel", "", AEL_ARM_MODEL);
-		} catch (e) {}
-		try {
-			Weapon.Equip(g_AELantern.carried, 1);
+			Weapon.Equip(host, 1);
 			g_AELantern.plyrArmOwned = true;
-			print("[AELantern] Equipped native PlyrArm via carried=" + g_AELantern.carried + "\n");
+			print("[AELantern] Equipped native PlyrArm via host=" + host + "\n");
 		} catch (e) {
 			g_AELantern.lastError = "equip:" + e;
 			return 0;
@@ -1505,7 +1513,8 @@ function AEL_ClearLOS(player, o, eye, pt) {
 		|| occId == g_AELantern.flameObj
 		|| occId == g_AELantern.carried
 		|| occId == g_AELantern.worldLantern
-		|| occId == g_AELantern.plyrArm;
+		|| occId == g_AELantern.plyrArm
+		|| (g_AELantern.armHost > 0 && occId == g_AELantern.armHost);
 }
 
 function AEL_RefreshRelightPool(now) {
@@ -2042,6 +2051,7 @@ class AELanternOverlay extends IDarkOverlayHandler {
 				g_AELantern.flameScale = 0.0;
 				g_AELantern.plyrArmOwned = false;
 				g_AELantern.plyrArm = 0;
+				g_AELantern.armHost = 0;
 				g_AELantern.attachLink = 0;
 				g_AELantern.armAttached = false;
 				g_AELantern.armAttachedAt = -1;
